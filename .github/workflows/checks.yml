@@ -106,7 +106,8 @@ jobs:
       # address named for sure, never a shared one, the firewall's or one past its expiry; Unbound given a
       # policy for each archive and family of their addresses, decided first for them and for no one else;
       # categories.py fetching their categories and rebuilding only when the addresses change; sni_cut.py
-      # cutting a user's TLS connection by the name it asks for, never a manager's, never the firewall's.
+      # cutting a user's TLS connection by the name it asks for - a user with the web GUI open too - and
+      # never a connection of the firewall's own.
       - name: The web policies by user block their users by DNS and by server name, and no one else
         run: python3 tools/test-policies.py
 

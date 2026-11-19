@@ -341,9 +341,10 @@ Block lists in one place: addresses, DNS names, UT1's web categories - for every
     cut at a reading, the rest at the next. Turned on, or the TLS log given the server name, it begins at
     the log's end: nothing logged before is cut.
   - *Never cut:* a line older than the user's mapping - the address may have been another's then - or
-    with no time; an address User Identity does not map, marks shared or maps to a user no policy holds; a
-    connection with an end that is the firewall's own; and one from an address managing the firewall - a
-    pf state to its web GUI or SSH port, read with the states at the cut.
+    with no time; an address User Identity does not map, marks shared or maps to a user no policy holds;
+    and a connection with an end that is the firewall's own - so a connection to its web GUI or SSH is
+    never cut, and a cut locks no one out. What else an address has open does not matter: a user with the
+    web GUI or SSH open is cut like any other, since any client may open a connection to those ports.
   - *The page.* The Web policies tab: the switch, with its Apply; how many addresses the policies hold
     now; what the last run gave Unbound for them - its addresses, and the entries and the memory they
     take there, an estimate - and the cut by server name's last line; a grid of the policies, each edited
@@ -769,8 +770,9 @@ before OPNsense's parser would stop on them; every policy stamped, a rebuild tha
 done at the next run; `categories.py` fetching a policy's categories, rebuilding only when the addresses
 change, leaving out the archive of a category for every client, and taking all of it out when the
 policies or Block Lists are off; `sni_cut.py` cutting both halves of a connection translated by NAT,
-dropping in hardware once and before the kills, refusing a line older than the mapping, a manager's
-address, an end of the firewall's and a name an exception covers, naming the user in the system log only
+dropping in hardware once and before the kills, refusing a line older than the mapping, an end of the
+firewall's and a name an exception covers, cutting a user with the web GUI open like any other and never
+the web GUI's own connection, naming the user in the system log only
 with User Identity's Log user names on, beginning at the log's end, reading a rotated log's rest, keeping
 to its budget, passing over the log where no one is held, cutting nothing where the firewall's addresses
 cannot be read or the TLS log lacks the server name; and the removers rebuilding Unbound while a policy of

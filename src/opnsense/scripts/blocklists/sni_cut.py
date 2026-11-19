@@ -29,9 +29,11 @@ os-useridentity's own "Log user names" is on.
 
 NEVER CUT: a line older than the user's mapping (the address may have been another's then) or with no time;
 an address os-useridentity does not map, maps to two users within its lifetime, or not to a user a policy
-holds; a connection with an end that is the firewall's own (where the firewall's addresses cannot be read,
-none at all); and one from an address managing the firewall - a pf state to its web GUI or SSH port, read
-with the states. At most BUDGET connections are cut at a reading; the rest at the next, from that line.
+holds; and a connection with an end that is the firewall's own (where the firewall's addresses cannot be
+read, none at all) - so a connection to its web GUI or SSH is never cut, and no one is locked out by a cut.
+What else an address has open does not matter: one with a connection to the web GUI or SSH is held like
+any other - a bare TCP connection to those ports, which any client may open, would otherwise let a held user
+keep every connection. At most BUDGET connections are cut at a reading; the rest at the next, from that line.
 
 THE LOG is read as ids_list.py reads it, from where the last reading stopped (its inode, offset and first
 bytes, kept in STATUS): after a rotation the old log's rest (eve.json.0) first, then the new one from its
@@ -55,7 +57,6 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import categories                                                        # noqa: E402
 import cut                                                               # noqa: E402
-import ids_list                                                          # noqa: E402
 import ja4_cut                                                           # noqa: E402
 import policies                                                          # noqa: E402
 from categories import T, english                                       # noqa: E402
@@ -167,18 +168,6 @@ def kill(state_id):
         return False
 
 
-def managing(all_states, own, ports):
-    """The far ends of pf's states to the firewall's own web GUI or SSH port: who manages it now (as
-    ids_list.py's Guard reads them)."""
-    found = set()
-    for _sid, _proto, ends, _age, over in all_states:
-        if over:
-            continue
-        if any(port in ports and address in own for address, port in ends):
-            found |= {address for address, _port in ends if address not in own}
-    return found
-
-
 def drop_in_hardware(groups):
     """The connections being cut - (protocol, ends) of each state - dropped on the coprocessor by
     os-xgs-npu's hwdrop.drop_ends(), as ja4_cut.py drops those of a fingerprint: how many; UNKNOWN when the
@@ -215,7 +204,7 @@ class Watch:
             self.state['totals'] = {}
         self.config_mtime, self.conf, self.root = None, None, None
         self.who_key, self.who_at, self.own_at = None, None, None
-        self.resolved, self.why, self.own, self.ports, self.problem = {'addresses': {}}, None, None, set(), None
+        self.resolved, self.why, self.own, self.problem = {'addresses': {}}, None, None, None
         self.entries, self.names, self.changed = {}, {}, False
 
     def reload(self, now):
@@ -229,7 +218,6 @@ class Watch:
                                                         'policies': policies.read(None), 'root': None}
             self.root = self.conf['root']
             self.problem = policies.sni_problem(self.root)
-            self.ports = ids_list.from_config(self.root)['ports']
             self.entries = categories.catalogue()
             self.who_at = self.own_at = None
         mine = self.conf['policies']
@@ -405,17 +393,13 @@ class Watch:
             return
         all_states = ja4_cut.states(text)
         own = self.own if self.own is not None else cut.Matcher([])
-        managers = managing(all_states, own, self.ports)
         keep = []
         for event, who, found in matched:
+            # a connection to the firewall itself - its web GUI, its SSH - is never cut: no one is locked out
             if self.own is None or event['src'][0] in own or event['dst'][0] in own:
-                why = 'an end of the firewall'
-            elif event['src'][0] in managers:
-                why = 'an address managing the firewall'
-            else:
-                keep.append(dict(event, policy=found[0], entry=found[1], category=found[2], user=who['user']))
+                summary['refused']['an end of the firewall'] = summary['refused'].get('an end of the firewall', 0) + 1
                 continue
-            summary['refused'][why] = summary['refused'].get(why, 0) + 1
+            keep.append(dict(event, policy=found[0], entry=found[1], category=found[2], user=who['user']))
         cuts = ja4_cut.to_cut(keep, all_states, time.time())
         groups = [(proto, ends) for sid, proto, ends, _age, _over in all_states if sid in cuts]
         dropped = drop_in_hardware(groups) if groups else None

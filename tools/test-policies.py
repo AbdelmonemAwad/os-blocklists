@@ -20,10 +20,11 @@ rebuild done only when every one of them is. categories.py: the policies' catego
 rebuild only when the addresses change, those of a category for every client left out, all of it taken
 out when the policies or Block Lists are off. sni_cut.py: a connection cut by the name its client asks for
 and only where a policy holds that client for it - not a line older than the mapping, not an end of the
-firewall's, not an address managing it, not a name an exception covers - dropped in hardware first, one
-line in the system log naming the user only where os-useridentity says so; the log read from its end when
-turned on, its rotation, the budget of a reading, the TLS log without the server name. The removers taking
-a policy of the users out of Unbound. Documentation addresses throughout.
+firewall's, not a name an exception covers; a user with the firewall's web GUI open cut all the same, the
+GUI's own connection never - dropped in hardware first, one line in the system log naming the user only
+where os-useridentity says so; the log read from its end when turned on, its rotation, the budget of a
+reading, the TLS log without the server name. The removers taking a policy of the users out of Unbound.
+Documentation addresses throughout.
 """
 import importlib.util
 import io
@@ -131,8 +132,8 @@ def entry(user, now, first=None, expires=None, others=None):
 
 def identity_map(now):
     """os-useridentity's map.json: alice on two devices' addresses (IPv4, IPv6), bob, grace; carol on an
-    address another user had within the lifetime (shared); erin's mapping past its expiry; frank, who
-    manages the firewall; heidi in Sales; ivan with another user past the lifetime (not shared); the
+    address another user had within the lifetime (shared); erin's mapping past its expiry; frank, who has
+    the firewall's web GUI open; heidi in Sales; ivan with another user past the lifetime (not shared); the
     firewall's own address; a key that is no address."""
     return {'version': 1, 'writer': 'minute', 'saved': now, 'map': {
         '192.0.2.10': entry('alice', now), '2001:db8::10': entry('alice', now), '192.0.2.11': entry('bob', now),
@@ -536,9 +537,9 @@ def tls(src, sport, dst, dport, name, at, proto='TCP'):
 
 # pf's states as `pfctl -ss -vv` writes them, made now: alice's connection to a casino, both halves (the LAN
 # side, and the WAN side translated); bob's; grace's; alice's over IPv6; frank's, and frank's to the
-# firewall's web GUI (443); alice's to the firewall's own address; and one for each connection that must
-# not be cut, so a wrong cut shows: carol's (shared), alice's to a game (not her category), to a name an
-# exception covers, and one made ten minutes ago, before her mapping's line
+# firewall's web GUI (443), which is never cut; alice's to the firewall's own address; and one for each
+# connection that must not be cut, so a wrong cut shows: carol's (shared), alice's to a game (not her
+# category), to a name an exception covers, and one made ten minutes ago, before her mapping's line
 STATES = '''all tcp 203.0.113.80:443 <- 192.0.2.10:50001       ESTABLISHED:ESTABLISHED
    age 00:00:00, expires in 24:00:00, 5:4 pkts, 600:900 bytes, rule 5
    id: 00000000000000b1 creatorid: 12345678
@@ -643,24 +644,27 @@ def sni_tests(tmp):
         tls('192.0.2.10', 50011, '203.0.113.82', 443, 'play.example', t),             # alice: games, not hers
         tls('192.0.2.14', 50003, '203.0.113.81', 443, 'PLAY.example.', t),            # grace: games, hers: cut
         tls('2001:db8::10', 50004, '2001:db8:5::80', 443, 'bet.example', t),          # alice over IPv6: cut
-        tls('192.0.2.30', 50005, '203.0.113.80', 443, 'casino.example', t),           # frank: managing the firewall
+        tls('192.0.2.30', 50005, '203.0.113.80', 443, 'casino.example', t),           # frank, the web GUI open too: cut
         tls('192.0.2.10', 50012, '203.0.113.83', 443, 'www.safe.casino.example', t),  # an exception covers it
         tls('192.0.2.10', 50006, '192.0.2.1', 8443, 'casino.example', t),             # the firewall's own end
         tls('192.0.2.10', 50013, '203.0.113.84', 443, '203.0.113.84', t),             # an address, no name
         tls('192.0.2.10', 50014, '203.0.113.85', 443, 'casino.example', now - 600),   # before alice's mapping
         '{"event_type":"tls","sni":"broken', '\n')
     summary = w.once(now=now + 2)
-    check(sorted(killed) == ['00000000000000b1', '00000000000000b2', '00000000000000b4', '00000000000000b5'],
-          'the plan\'s test by SNI: alice\'s connections cut, both halves, IPv4 and IPv6, and grace\'s - bob\'s, the '
-          'shared address\'s, the manager\'s, the excepted name\'s and another category\'s not: %r' % (sorted(killed),))
-    check(summary['refused'] == {'before its mapping': 1, 'an address managing the firewall': 1, 'an end of the firewall': 1},
-          'sni: refused, each for its reason: %r' % (summary['refused'],))
-    check(summary['connections'] == 3 and summary['cut'] == 4 and summary.get('dropped') == 4 and len(hw) == 1 and hw[0][0] == 0
-          and len(hw[0][1]) == 4 and ('tcp', [('192.0.2.14', 50003), ('203.0.113.81', 443)]) in hw[0][1],
-          'sni: three connections, four states, dropped in hardware once, with each state\'s ends, before the kills: %r %r'
+    check(sorted(killed) == ['00000000000000b1', '00000000000000b2', '00000000000000b4', '00000000000000b5', '00000000000000b6'],
+          'the plan\'s test by SNI: alice\'s connections cut, both halves, IPv4 and IPv6, grace\'s and frank\'s - bob\'s, '
+          'the shared address\'s, the excepted name\'s and another category\'s not: %r' % (sorted(killed),))
+    check('00000000000000b6' in killed and '00000000000000b7' not in killed,
+          'sni: a held user with the firewall\'s web GUI open - which any client may open - cut all the same, the '
+          'GUI\'s own connection never: %r' % (sorted(killed),))
+    check(summary['refused'] == {'before its mapping': 1, 'an end of the firewall': 1},
+          'sni: refused, each for its reason - none let off for managing the firewall: %r' % (summary['refused'],))
+    check(summary['connections'] == 4 and summary['cut'] == 5 and summary.get('dropped') == 5 and len(hw) == 1 and hw[0][0] == 0
+          and len(hw[0][1]) == 5 and ('tcp', [('192.0.2.14', 50003), ('203.0.113.81', 443)]) in hw[0][1],
+          'sni: four connections, five states, dropped in hardware once, with each state\'s ends, before the kills: %r %r'
           % (summary, hw))
-    check(w.state['totals'] == {P_STAFF: 2, P_GRACE: 1}, 'sni: each cut counted for its policy: %r' % (w.state['totals'],))
-    check(len(said) == 4 and any('Staff: no gambling: 192.0.2.10:50001 -> www.casino.example (casino.example, in gambling) '
+    check(w.state['totals'] == {P_STAFF: 3, P_GRACE: 1}, 'sni: each cut counted for its policy: %r' % (w.state['totals'],))
+    check(len(said) == 5 and any('Staff: no gambling: 192.0.2.10:50001 -> www.casino.example (casino.example, in gambling) '
                                  'cut (2 states)' == s for s in said)
           and any(s.startswith('Grace: no games: 192.0.2.14:50003 -> play.example') for s in said)
           and not any('alice' in s or 'grace -' in s for s in said) and any('dropped in hardware' in s for s in said),
