@@ -320,6 +320,9 @@ def policies_tests(tmp):
         got = policies.sni_problem(root_of(config_text(**args)))
         check((got is None) if want is None else (got is not None and want in got['text']),
               'sni_problem: %s - %r' % (label, got))
+    text = policies.sni_problem(root_of(config_text(extended='0')))['text']
+    check(text.index('add sni to Eve TLS custom logging') < text.index('Eve TLS extended logging'),
+          'sni_problem: sni in custom logging said first - extended logging writes the certificates too: %r' % (text,))
 
     # where the Intrusion Detection listens: on interfaces that lead to a gateway alone, it sees the users'
     # IPv4 connections after NAT, from the firewall's own address - said, OPNsense's default (WAN) first

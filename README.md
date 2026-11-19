@@ -343,9 +343,13 @@ Block lists in one place: addresses, DNS names, UT1's web categories - for every
   - *By server name.* `sni_cut.py` reads the Intrusion Detection's TLS log, `eve.json`, every two seconds
     through the minute: Suricata writes a `tls` line for each TLS connection it sees, with the name the
     client asked for (SNI) where its TLS log carries it - in Services: Intrusion Detection:
-    Administration, advanced mode, **Enable eve TLS logging**, and **Eve TLS extended logging**, or `sni`
-    among **Eve TLS custom logging**, which overrides extended where it is set. The plugin turns none of
-    them on; the tab says what is missing. IDS mode, which only listens, is enough, on the interface the
+    Administration, advanced mode, **Enable eve TLS logging**, and `sni` among **Eve TLS custom logging**
+    (with `ja4` there too where JA4 fingerprints are cut), which overrides extended where it is set, or
+    **Eve TLS extended logging**, which writes every connection's certificate fields as well. The plugin
+    turns none of them on; the tab says what is missing, `sni` in custom first. Either way the log keeps
+    the server names of every client, in a policy or not, for as long as the Intrusion Detection keeps its
+    logs - with User Identity's history kept, a record of where each user went; the plugin itself writes
+    a user's name only where User Identity's Log user names is on. IDS mode, which only listens, is enough, on the interface the
     users are on, where Suricata sees their own addresses, before NAT. OPNsense's default for the
     Intrusion Detection's **Interfaces** is WAN alone: there it sees a user's IPv4 connection after
     outbound NAT, from the firewall's own address, which no policy holds, and cuts none of them (IPv6, not
@@ -372,8 +376,9 @@ Block lists in one place: addresses, DNS names, UT1's web categories - for every
     take there, an estimate - and the cut by server name's last line; a grid of the policies, each edited
     in its dialog, with the addresses it holds now and the connections cut for it. Counts only: no user's
     name and no address of a user is shown on the tab or given to the page by the status script. The
-    dialog lists User Identity's groups and users by name, which whoever may see Block Lists then sees -
-    the page's privilege says so. The Lookup tab names, for a name, the web policies by user that hold it,
+    dialog lists User Identity's groups and users by name, and a policy's count of addresses now tells
+    whether its users are logged on - for a policy of one user, whether that user is - which whoever may
+    see Block Lists then sees: the page's privilege and the tab say so. The Lookup tab names, for a name, the web policies by user that hold it,
     never their networks.
   - *Off.* Turned off, or Block Lists off, the next run of `categories.py` takes the users' policies out
     of Unbound's blocklist and deletes a category no other policy or the Web categories tab chooses;

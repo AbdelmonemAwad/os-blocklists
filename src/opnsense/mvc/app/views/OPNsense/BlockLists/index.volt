@@ -711,7 +711,7 @@
             </tfoot>
         </table>
         <div class="text-muted" style="padding: 0 15px 15px;">
-            {{ lang._('Addresses now: those User Identity maps to the users of the policy now. Cut by name: the connections cut for it by their server name. By DNS, a mapping reaches Unbound DNS within about six minutes. By server name, the Intrusion Detection must log TLS with the server name - Services: Intrusion Detection: Administration, advanced mode: Enable eve TLS logging, and Eve TLS extended logging, or sni in Eve TLS custom logging - and listen where it sees the own addresses of the users; QUIC and a hidden server name (Encrypted Client Hello) are not read.') }}
+            {{ lang._('Addresses now: those User Identity maps to the users of the policy now - for a policy of one user, whether that user is logged on, shown to whoever may see this page. Cut by name: the connections cut for it by their server name. By DNS, a mapping reaches Unbound DNS within about six minutes. By server name, the Intrusion Detection must log TLS with the server name - Services: Intrusion Detection: Administration, advanced mode: Enable eve TLS logging, and sni in Eve TLS custom logging (with ja4 there too where JA4 fingerprints are cut), or Eve TLS extended logging, which writes the certificates of every connection too. Either way its log keeps the server names of every client, in a policy or not, for as long as the Intrusion Detection keeps its logs. It must listen on the interfaces the users are on; QUIC and a hidden server name (Encrypted Client Hello) are not read.') }}
         </div>
     </div>
     <div id="ja4" class="tab-pane">

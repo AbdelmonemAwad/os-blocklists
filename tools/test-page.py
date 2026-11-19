@@ -211,6 +211,14 @@ def texts():
               'texts (%s): by DNS, only a client asking Unbound itself - a domain member asking its domain controllers not' % where)
     check('Query Forwarding' in volt and '_msdcs' in volt, 'texts (tab): what to do - the members\' DNS at the firewall, '
           'the domain and its zones forwarded to the domain controllers')
+    # privacy: what the TLS log the cut needs keeps, the lighter setting first; what the grid's count shows
+    custom, extended = volt.find('sni in Eve TLS custom logging'), volt.find('Eve TLS extended logging, which writes')
+    check(-1 < custom < extended and 'keeps the server names of every client' in volt and 'whether that user is logged on' in volt,
+          'texts (tab): sni in custom logging said before extended logging, what either keeps, and what Addresses now shows')
+    acl = open(os.path.join(ROOT, 'src', 'opnsense', 'mvc', 'app', 'models', 'OPNsense', 'BlockLists', 'ACL', 'ACL.xml'),
+               encoding='utf-8').read()
+    check('how many addresses each policy holds now, so whether its users are logged on' in acl,
+          'texts (privilege): the page shows how many addresses each policy holds now, so whether its users are logged on')
 
 
 def main():

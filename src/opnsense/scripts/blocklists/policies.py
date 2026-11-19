@@ -330,8 +330,10 @@ def unbound_users(resolved, entries, general, present):
 
 def sni_problem(root):
     """Why the cut by server name reads nothing, a T(), or None: the Intrusion Detection off, or its TLS
-    log off or without the server name - Suricata writes it with Eve TLS extended logging, or with sni
-    among Eve TLS custom logging, which overrides extended where it is set (OPNsense's own help)."""
+    log off or without the server name - Suricata writes it with sni among Eve TLS custom logging, which
+    overrides extended where it is set (OPNsense's own help), or with Eve TLS extended logging. sni alone in
+    custom is said first: extended logging writes every client's certificate fields too, and either keeps
+    every client's server names for as long as the Intrusion Detection keeps its logs."""
     ids = root.find('OPNsense/IDS/general') if root is not None else None
     if ids is None or text_of(ids, 'enabled', '0') != '1':
         return T('the Intrusion Detection is off: no server name is read, so nothing is cut by it')
@@ -340,7 +342,7 @@ def sni_problem(root):
     custom = [c.strip().lower() for c in text_of(ids, 'eveLog/tls/custom').split(',') if c.strip()]
     if (custom and 'sni' not in custom) or (not custom and text_of(ids, 'eveLog/tls/extended', '0') != '1'):
         # one literal: tools/check-strings.py takes each msgid of this file as it is written, one at a time
-        return T('the TLS log of the Intrusion Detection has no server name: turn on Eve TLS extended logging, or add sni to Eve TLS custom logging')
+        return T('the TLS log of the Intrusion Detection has no server name: add sni to Eve TLS custom logging, or turn on Eve TLS extended logging, which writes the certificates too')
     return None
 
 
