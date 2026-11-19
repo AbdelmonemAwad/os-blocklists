@@ -461,6 +461,21 @@ def handler_tests(tmp):
           'an owner\'s allowlist for the network does not let a user\'s policy\'s name through for that user - '
           'the exceptions of the plugin do; the network\'s other clients let through')
 
+    class ExactOwnerHandler(OwnerHandler):
+        """The owner's policy for 192.0.2.0/24 holding www.casino.example as it is - no wildcard - and
+        letting it through by its allowlist."""
+
+        def get_policies(self):
+            return [dict(OwnerHandler.get_policies(self)[0], passlist=r'(.*\.)?www\.casino\.example$')]
+
+        def blocklists_iter(self):
+            yield 'www.casino.example', 'owner-policy', {'bl': 'custom1', 'wildcard': False}
+
+    merged = tc.merge([ExactOwnerHandler(), handler.UT1BlocklistHandler()])
+    check(decide(merged, 'www.casino.example', '192.0.2.10') is False and decide(merged, 'm.casino.example', '192.0.2.10') == v4,
+          'except where the owner\'s policy holds the exact name asked for: Unbound decides that name before any '
+          'name above it, so his allowlist lets it through for the user too; a name beside it stays blocked')
+
     # what is not one address of its family is never given: OPNsense's blocklists.py would stop at it
     handler.logged.clear()
     write(handler.ACTIVE, json.dumps({'categories': {}, 'exceptions': [], 'files': {}, 'users': {

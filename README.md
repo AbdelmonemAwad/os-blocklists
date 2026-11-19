@@ -536,8 +536,11 @@ hardware`). Without os-xgs-npu nothing changes.
   the log, after its handshake, so what it carries in those seconds passes.
 - **an owner's allowlist does not let a policy's name through for its users** - a user's address is
   decided by the user's policy first, the most specific network; a name an allowlist of Unbound DNS:
-  Blocklists lets through for the user's network is still blocked for the user. The exceptions of the
-  Web categories tab are the way, for every policy at once; a policy has no exceptions of its own.
+  Blocklists lets through for the user's network is still blocked for the user - except where his own
+  policy holds the exact name asked for: Unbound decides the name asked for before any name above it, so
+  where his policy lists `cdn.social.example` itself and his allowlist lets it through, it passes for the
+  user too, though the user's policy blocks `social.example` and every name under it. The exceptions of
+  the Web categories tab are the way, for every policy at once; a policy has no exceptions of its own.
 - **an exception can let a name through an owner's broader wildcard** - Unbound's module decides at the
   first entry it meets, the name's own first and then each name above it: where a category holds
   `www.example.com`, an exception is `a.www.example.com` and one of the owner's policies holds all of
@@ -801,7 +804,8 @@ Identity, a policy switched off, the switch, Block Lists or User Identity off, U
 its map unreadable or of another form - no one held, and said; Unbound given a policy for each archive and
 family, decided first for the users' addresses and for no other client, ahead of the policy for every
 client and of an owner's policy for the network - whose allowlist does not let a policy's name through for
-its user - the exceptions anchored for the users too, a name once a policy though its file has it twice;
+its user, but for an exact entry of his own lets that name through for the user too - the exceptions
+anchored for the users too, a name once a policy though its file has it twice;
 host bits, two addresses, an address with no length or written long, the other family, Adult - left out
 before OPNsense's parser would stop on them; every policy stamped, a rebuild that wrote nothing owed and
 done at the next run; `categories.py` fetching a policy's categories, rebuilding only when the addresses
