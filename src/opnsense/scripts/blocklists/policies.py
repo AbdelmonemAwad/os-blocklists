@@ -1,0 +1,362 @@
+#!/usr/local/bin/python3
+# SPDX-License-Identifier: BSD-2-Clause
+# Copyright (c) 2026 Abdelmonem Awad <eg2@live.com>
+"""The web policies by user (top-04, 2026-11-20): who each policy holds now, from what os-useridentity
+publishes - for Unbound's blocklist (categories.py and its handler) and for the cut by server name
+(sni_cut.py) - and, run, what the page's grid shows of them.
+
+    policies.py     each policy's addresses now and the connections its cut by server name cut, as one
+                    JSON object (configctl blocklists policies)
+
+A POLICY is a row of Block Lists' policies (BlockLists.xml, policies.policy): a description, rows of
+os-useridentity's - its groups and its users, by their uuid - and UT1 categories. It applies while
+Block Lists and "Web policies by user" (general.policies, off by default) are on and the row is enabled.
+Its users are blocked from its categories by DNS, through Unbound's blocklist (categories.py writes their
+addresses into ACTIVE, the handler gives them to Unbound), and by the server name their TLS clients send
+(sni_cut.py). A user several policies hold is blocked from all their categories; the exceptions of the
+Web categories tab apply to every policy, as to the categories for every client.
+
+WHO, from os-useridentity's own files, as it makes its own tables from them (its engine.tables()): its
+live map, /var/db/os-useridentity/map.json - each address with the user its domain controller last saw
+logging on from it - and what the directory said of each user's groups, groups.json - the group rows
+each user is in, by their names in lower case. A group row of a policy holds the users the directory put
+in that group, a user row that user. Only an address os-useridentity names for sure is held:
+
+- mapped now, its expiry not passed - a mapping os-useridentity has not taken out yet is not one;
+- to one user: an address another user was mapped to within os-useridentity's lifetime too (its
+  "shared" mark, a terminal server or a runas) is held by no policy;
+- by a row switched on in os-useridentity, os-useridentity installed and on;
+- never an address of the firewall's own (ifconfig, its virtual IPs, its NAT's external addresses) -
+  os-useridentity maps none, and none is held here either; where they cannot be read, none at all.
+
+os-useridentity not installed, off, or its map unreadable or of a form not known here: no address is
+held, and the page says why. Nothing here writes; it prints one JSON object and exits 0.
+"""
+import ipaddress
+import json
+import os
+import re
+import sys
+import time
+import xml.etree.ElementTree as ET
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import categories                                                        # noqa: E402
+import cut                                                               # noqa: E402
+from categories import T, english                                       # noqa: E402
+
+IDENTITY_STATE = '/var/db/os-useridentity'
+MAP = os.path.join(IDENTITY_STATE, 'map.json')          # os-useridentity's live map (engine.py)
+GROUPS = os.path.join(IDENTITY_STATE, 'groups.json')    # what its directory said of each user (collector.py)
+IDENTITY_SCRIPTS = '/usr/local/opnsense/scripts/useridentity'   # where os-useridentity is installed
+SNI_STATUS = '/var/db/os-blocklists/sni/status.json'    # sni_cut.py's record: its cuts, by policy
+LIFETIME = 480          # os-useridentity's default lifetime of a mapping, minutes, where config.xml has none
+UUID = re.compile(r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\Z')
+
+
+def text_of(node, tag, default=''):
+    if node is None:
+        return default
+    found = node.findtext(tag)
+    return default if found is None else found.strip()
+
+
+def split(text):
+    return [item for item in re.split(r'[\s,]+', text or '') if item]
+
+
+def minutes(text, default, low, high):
+    try:
+        value = int(text)
+    except (TypeError, ValueError):
+        return default
+    return value if low <= value <= high else default
+
+
+def read(root):
+    """What config.xml says of the policies (root: its ElementTree root, or None where it could not be
+    read): {'on', 'switch', 'enabled', 'rows', 'identity'}. on: Block Lists and the switch both on. rows:
+    every policy, {uuid, enabled, description, users (uuids, lower case), categories (ids)}. identity:
+    os-useridentity's settings - {'installed', 'configured', 'enabled', 'lifetime' (seconds), 'log_names',
+    'rows': {uuid: {kind, name, key (the name in lower case), alias, enabled}}}."""
+    identity = {'installed': os.path.isdir(IDENTITY_SCRIPTS), 'configured': False, 'enabled': False,
+                'lifetime': LIFETIME * 60, 'log_names': False, 'rows': {}}
+    out = {'on': False, 'switch': False, 'enabled': False, 'rows': [], 'identity': identity}
+    if root is None:
+        return out
+    general = root.find('OPNsense/BlockLists/general')
+    out['enabled'] = text_of(general, 'enabled', '1') == '1'
+    out['switch'] = text_of(general, 'policies', '0') == '1'
+    out['on'] = out['enabled'] and out['switch']
+    for node in root.findall('OPNsense/BlockLists/policies/policy'):
+        uuid = (node.get('uuid') or '').strip()
+        if not UUID.match(uuid):
+            continue
+        out['rows'].append({
+            'uuid': uuid.lower(),
+            'enabled': text_of(node, 'enabled', '1') == '1',
+            'description': categories.plain(text_of(node, 'description'), 255),
+            'users': [u.lower() for u in split(text_of(node, 'users')) if UUID.match(u)],
+            'categories': [c for c in split(text_of(node, 'categories')) if categories.ID.match(c)],
+        })
+    ident = root.find('OPNsense/UserIdentity')
+    if ident is not None:
+        own = ident.find('general')
+        identity.update(configured=True, enabled=text_of(own, 'enabled', '0') == '1',
+                        lifetime=minutes(text_of(own, 'lifetime'), LIFETIME, 5, 10080) * 60,
+                        log_names=text_of(own, 'log_names', '0') == '1')
+        for kind, path in (('group', 'groups/group'), ('user', 'users/user')):
+            for node in ident.findall(path):
+                uuid = (node.get('uuid') or '').strip()
+                name = text_of(node, 'name')
+                if not UUID.match(uuid) or not name:
+                    continue
+                identity['rows'][uuid.lower()] = {
+                    'kind': kind, 'name': categories.plain(name, 128), 'key': name.lower(),
+                    'alias': categories.plain(text_of(node, 'alias'), 64),
+                    'enabled': text_of(node, 'enabled', '1') == '1',
+                }
+    return out
+
+
+def identity_files(map_path=None, groups_path=None):
+    """(the map's entries {address: entry}, the groups {user: {'in': [row names, lower case]}}, error):
+    error a T() where os-useridentity's map could not be read or is of a form not known here - nothing is
+    held then. No map yet is no one mapped; no groups yet is no user in a group."""
+    try:
+        with open(map_path or MAP, encoding='utf-8') as handle:
+            data = json.load(handle)
+    except FileNotFoundError:
+        data = {'version': 1, 'map': {}}
+    except (OSError, ValueError):
+        return {}, {}, T('the map of User Identity could not be read')
+    if not isinstance(data, dict) or data.get('version') != 1 or not isinstance(data.get('map'), dict):
+        return {}, {}, T('the map of User Identity is of a form not known here')
+    try:
+        with open(groups_path or GROUPS, encoding='utf-8') as handle:
+            found = json.load(handle)
+        users = found.get('users') if isinstance(found, dict) else None
+    except FileNotFoundError:
+        users = {}
+    except (OSError, ValueError):
+        users = None
+    if not isinstance(users, dict):
+        return data['map'], {}, T('the groups of User Identity could not be read: no group row holds anyone')
+    return data['map'], users, None
+
+
+def number(value):
+    return value if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+
+
+def shared(entry, user, now, lifetime):
+    """Whether another user was put on the address within the lifetime: os-useridentity's own test."""
+    others = entry.get('others')
+    if not isinstance(others, dict):
+        return False
+    return any(str(other).strip().lower() != user and number(last) is not None and last > now - lifetime
+               for other, last in others.items())
+
+
+def address_of(text):
+    """The address as pf and Unbound write it (an IPv4-mapped one as IPv4), or None."""
+    try:
+        address = ipaddress.ip_address(str(text).strip())
+    except ValueError:
+        return None
+    mapped = getattr(address, 'ipv4_mapped', None)
+    return str(mapped or address)
+
+
+def problem(conf, error=None):
+    """Why no policy holds anyone now, a T(), or None."""
+    identity = conf['identity']
+    if not identity['installed']:
+        return T('User Identity (os-useridentity) is not installed: no policy holds anyone')
+    if not identity['enabled']:
+        return T('User Identity is off: no policy holds anyone')
+    return error
+
+
+def resolve(conf, entries, groups, now, own=None):
+    """Who each enabled policy holds now: {'addresses': {address: {'user', 'policies' (uuids, in the
+    order of config.xml), 'categories' (ids), 'first' (when the address was mapped to this user)}},
+    'per_policy': {uuid: addresses}, 'left_out': {why: count}}. own: a collection the firewall's own
+    addresses are `in`, or None where they could not be read - then nothing is held."""
+    out = {'addresses': {}, 'per_policy': {}, 'left_out': {}}
+    identity = conf['identity']
+    rows = [row for row in conf['rows'] if row['enabled'] and row['users'] and row['categories']]
+    if not conf['on'] or not rows or not identity['installed'] or not identity['enabled']:
+        return out
+    for row in rows:
+        out['per_policy'][row['uuid']] = 0
+    if own is None:
+        out['left_out']['own'] = len(entries)
+        return out
+    lifetime = identity['lifetime']
+
+    def left(why):
+        out['left_out'][why] = out['left_out'].get(why, 0) + 1
+
+    for where, entry in sorted(entries.items()):
+        address = address_of(where)
+        if address is None or not isinstance(entry, dict):
+            left('not an address')
+            continue
+        user = str(entry.get('user') or '').strip().lower()
+        expires, first = number(entry.get('expires')), number(entry.get('first'))
+        if not user or first is None:
+            left('not an address')
+            continue
+        if expires is None or expires <= now:
+            left('expired')
+            continue
+        if shared(entry, user, now, lifetime):
+            left('shared')
+            continue
+        if address in own:
+            left('own')
+            continue
+        known = groups.get(user) if isinstance(groups.get(user), dict) else {}
+        member = {str(g).strip().lower() for g in (known.get('in') or []) if isinstance(g, str)}
+        held, cids = [], []
+        for row in rows:
+            for uid in row['users']:
+                r = identity['rows'].get(uid)
+                if r is None or not r['enabled']:
+                    continue
+                if (r['kind'] == 'group' and r['key'] in member) or (r['kind'] == 'user' and r['key'] == user):
+                    held.append(row['uuid'])
+                    cids += [c for c in row['categories'] if c not in cids]
+                    break
+        if held:
+            out['addresses'][address] = {'user': user, 'policies': held, 'categories': cids, 'first': first}
+            for uuid in held:
+                out['per_policy'][uuid] += 1
+    return out
+
+
+def own_addresses(root):
+    """The firewall's own addresses, as ids_list.py reads them - every interface's (ifconfig -a), and its
+    virtual IPs and the external addresses of its 1:1 and outbound NAT (config.xml) - as a cut.Matcher;
+    None where ifconfig cannot be read."""
+    import ids_list                     # here: it imports categories, as this module does
+    text = ids_list.ifconfig_text()
+    if text is None:
+        return None
+    addresses, _networks = ids_list.interfaces_of(text)
+    return cut.Matcher(sorted(addresses) + (ids_list.from_config(root)['own'] if root is not None else []))
+
+
+def unbound_users(resolved, entries, general, present):
+    """What the handler gives Unbound for the policies: {archive: {'categories': [ids], 'nets': {'4': [...],
+    '6': [...]}}} - for each archive a policy blocks whose file is kept (present), the addresses of the
+    users it holds, each family apart and each an address of its own (/32, /128), as one policy of
+    Unbound's takes networks of one family and one size; an archive the categories for every client apply
+    already (general) is left out - every client is blocked from it. entries: the catalogue
+    (categories.catalogue()), which says each category's archive."""
+    found = {}
+    for address, held in sorted(resolved['addresses'].items()):
+        family = '6' if ':' in address else '4'
+        for cid in held['categories']:
+            entry = entries.get(cid)
+            if entry is None or entry['refused']:
+                continue
+            archive = entry['archive']
+            if archive in general or archive not in present:
+                continue
+            item = found.setdefault(archive, {'categories': [], 'nets': {}})
+            if cid not in item['categories']:
+                item['categories'].append(cid)
+            net = address + ('/128' if family == '6' else '/32')
+            nets = item['nets'].setdefault(family, [])
+            if net not in nets:
+                nets.append(net)
+    for item in found.values():
+        item['categories'].sort()
+        for family in item['nets']:
+            item['nets'][family].sort(key=lambda n: ipaddress.ip_network(n))
+    return dict(sorted(found.items()))
+
+
+def sni_problem(root):
+    """Why the cut by server name reads nothing, a T(), or None: the Intrusion Detection off, or its TLS
+    log off or without the server name - Suricata writes it with Eve TLS extended logging, or with sni
+    among Eve TLS custom logging, which overrides extended where it is set (OPNsense's own help)."""
+    ids = root.find('OPNsense/IDS/general') if root is not None else None
+    if ids is None or text_of(ids, 'enabled', '0') != '1':
+        return T('the Intrusion Detection is off: no server name is read, so nothing is cut by it')
+    if text_of(ids, 'eveLog/tls/enable', '0') != '1':
+        return T('the Intrusion Detection does not log TLS (Enable eve TLS logging): no server name is read')
+    custom = [c.strip().lower() for c in text_of(ids, 'eveLog/tls/custom').split(',') if c.strip()]
+    if (custom and 'sni' not in custom) or (not custom and text_of(ids, 'eveLog/tls/extended', '0') != '1'):
+        # one literal: tools/check-strings.py takes each msgid of this file as it is written, one at a time
+        return T('the TLS log of the Intrusion Detection has no server name: turn on Eve TLS extended logging, or add sni to Eve TLS custom logging')
+    return None
+
+
+def totals():
+    """sni_cut.py's cuts, {policy uuid: connections}, as its record keeps them."""
+    record = categories.load(SNI_STATUS, {})
+    found = record.get('totals') if isinstance(record, dict) else None
+    return {k: v for k, v in found.items() if isinstance(k, str) and isinstance(v, int)} if isinstance(found, dict) else {}
+
+
+def config_root(path=None):
+    """config.xml's root element, or None where it cannot be read."""
+    try:
+        return ET.parse(path or categories.CONFIG).getroot()
+    except (OSError, ET.ParseError):
+        return None
+
+
+def now_of(conf, root, now=None):
+    """(resolve()'s answer for now, why nothing is held or None): os-useridentity's files read, and the
+    firewall's own addresses where a policy may hold anyone."""
+    now = time.time() if now is None else now
+    entries, groups, error = identity_files()
+    why = problem(conf, error)
+    own = own_addresses(root) if conf['on'] and entries and why is None else cut.Matcher([])
+    if own is None:
+        why = T('the firewall addresses could not be read: no policy holds anyone')
+    return resolve(conf, entries if why is None else {}, groups, now, own), why
+
+
+def page(root):
+    """The Web policies tab's state, for status.py: the switch, os-useridentity's, the cut by server name's
+    and the rows' counts - never a user's name or address."""
+    conf = read(root)
+    resolved, why = now_of(conf, root)
+    rows = [r for r in conf['rows'] if r['enabled']]
+    record = categories.load(SNI_STATUS, {})
+    record = record if isinstance(record, dict) else {}
+    last = record.get('last') if isinstance(record.get('last'), dict) else {}
+    return {
+        'on': conf['on'], 'switch': conf['switch'], 'policies': len(conf['rows']), 'enabled': len(rows),
+        'identity': {'installed': conf['identity']['installed'], 'enabled': conf['identity']['enabled'],
+                     'groups': sum(1 for r in conf['identity']['rows'].values() if r['kind'] == 'group'),
+                     'users': sum(1 for r in conf['identity']['rows'].values() if r['kind'] == 'user')},
+        'problem': why if conf['on'] else None, 'addresses': len(resolved['addresses']),
+        'left_out': resolved['left_out'], 'sni': {'problem': sni_problem(root) if conf['on'] else None,
+                                                  'message': last.get('message') if isinstance(last.get('message'), list) else []},
+    }
+
+
+def main(argv):
+    try:
+        root = config_root()
+        conf = read(root)
+        resolved, why = now_of(conf, root)
+        cuts = totals()
+        out = {'on': conf['on'], 'problem': english(why) if why else '',
+               'policies': {row['uuid']: {'addresses': resolved['per_policy'].get(row['uuid'], 0) if row['enabled'] and conf['on'] else 0,
+                                          'cut': cuts.get(row['uuid'], 0)}
+                            for row in conf['rows']}}
+    except Exception as e:      # never fail the caller: the page
+        out = {'on': False, 'problem': 'stopped: %s' % e, 'policies': {}}
+    print(json.dumps(out, sort_keys=True))
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))
