@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: BSD-2-Clause
 # Copyright (c) 2026 Abdelmonem Awad <eg2@live.com>
 """The page's script (index.volt), run under node with a stand-in for jQuery and OPNsense's page helpers -
-the Web policies tab (2026-11-20) above all: its lines drawn from a status as status.py and the service
+the Web policies tab (2026-11-19) above all: its lines drawn from a status as status.py and the service
 controller give it (on, off, User Identity not installed, a reason no one is held, the TLS log without the
 server name), its grid's endpoints and formatters (a list field shown by its labels, the counts), the Web
 categories grid's state of a category a policy alone names, and the Lookup tab naming the policies by user
@@ -109,7 +109,7 @@ const base = {
     ja4: {listed: [], problem: null, last: {}}, cut: {on: true, last: {}}, project: {installed: false},
     threatfox: {chosen: false, key: false, message: ''}, ids: {on: false},
     categories: {chosen: [], applied: [], unbound: true, names: 0, memory: 0, message: 'no category chosen',
-                 users: {addresses: 5, entries: 5, memory: 4100, changed: '2026-11-20 10:00 UTC', pending: false}},
+                 users: {addresses: 5, entries: 5, memory: 4100, changed: '2026-11-19 10:00 UTC', pending: false}},
     policies: {on: true, switch: true, policies: 2, enabled: 2, identity: {installed: true, enabled: true, groups: 2, users: 1},
                problem: '', addresses: 5, left_out: {}, sni: {problem: '', message: '5 addresses held by the policies now; 3 connections cut now, 3 in all'}}
 };
@@ -209,7 +209,7 @@ def main():
     on = out['on']
     check(on['held']['text'] == '5 addresses of their users, as User Identity maps them now',
           'Web policies: held now - %r' % (on['held'],))
-    check(on['dns']['text'] == '5 addresses given to Unbound DNS, last changed 2026-11-20 10:00 UTC · 5 entries, under 1 MiB '
+    check(on['dns']['text'] == '5 addresses given to Unbound DNS, last changed 2026-11-19 10:00 UTC · 5 entries, under 1 MiB '
                                'in Unbound, an estimate', 'Web policies: by DNS - %r' % (on['dns'],))
     check(on['sni']['text'] == '5 addresses held by the policies now; 3 connections cut now, 3 in all', 'Web policies: by server name - %r' % (on['sni'],))
     check(not on['identity']['shown'] and not on['problem']['shown'] and not on['sniProblem']['shown'],

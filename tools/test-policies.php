@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  * Copyright (c) 2026 Abdelmonem Awad <eg2@live.com>
  *
- * The web policies by user (2026-11-20) on the PHP side: the model's UserIdentityField offers the groups
+ * The web policies by user (2026-11-19) on the PHP side: the model's UserIdentityField offers the groups
  * and users of os-useridentity read from the configuration - by their uuid, labelled with their name,
  * kind and alias, one switched off there marked, nothing where os-useridentity is not configured, a uuid
  * saved that no row holds now kept and marked; the model's switch and policy fields and its version step

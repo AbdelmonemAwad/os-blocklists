@@ -10,7 +10,7 @@ tables of its own aliases (cut.owned()) that pf has. The web categories and Unbo
 names: an address is not looked up there.
 
 A NAME: the UT1 categories applied (categories.py's files) that hold it or a parent of it - a UT1 name
-means every subdomain - those for every client and those of the web policies by user (2026-11-20), and the
+means every subdomain - those for every client and those of the web policies by user (2026-11-19), and the
 exception that lets it through this plugin's policies, where one does; and Unbound's own blocklist data,
 /var/unbound/data/dnsbl.json, read and never written: each entry for the name, and for a parent of it where
 the entry is a wildcard one, as Unbound's module matches them: for this plugin's policies, the entry and

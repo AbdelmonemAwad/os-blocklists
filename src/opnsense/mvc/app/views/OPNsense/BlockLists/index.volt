@@ -164,7 +164,7 @@
             $('#bl-ids-problem').text(plain(ids.problem || '')).toggle(!!(ids.on && ids.problem));
             $('#bl-ids-line').text(plain(ids.error || ids.message || "{{ lang._('not run yet') }}"));
 
-            /* the Web policies tab (2026-11-20): User Identity there or not, why no one is held, how many
+            /* the Web policies tab (2026-11-19): User Identity there or not, why no one is held, how many
                are now, what the last run of the categories gave Unbound for them, and the cut by server
                name - counts only, never a user's name or address */
             const pol = data.policies || {};
@@ -264,7 +264,7 @@
             }
         });
 
-        /* The web policies by user (2026-11-20): each policy - its groups and users of User Identity and
+        /* The web policies by user (2026-11-19): each policy - its groups and users of User Identity and
            its categories, by their labels, and the addresses it holds now and the connections cut for it -
            edited in its dialog, as OPNsense's own lists of policies are. The API gives a list field both
            its value and its labels (%name); the labels are shown. */

@@ -1201,7 +1201,7 @@ def config_tests():
           and general.find('exceptions/Default') is None, 'model: exceptions, a list of names, each masked, empty by default')
     check(model.find('version').text == '1.1.0' and os.path.isfile(os.path.join(root, 'mvc', 'app', 'models', 'OPNsense', 'BlockLists',
                                                                                 'Migrations', 'M1_1_0.php')),
-          'model: version 1.1.0 since the web policies by user (2026-11-20), with its migration')
+          'model: version 1.1.0 since the web policies by user (2026-11-19), with its migration')
     form = ET.parse(os.path.join(root, 'mvc', 'app', 'controllers', 'OPNsense', 'BlockLists', 'forms', 'categories.xml')).getroot()
     ids = [f.findtext('id') for f in form.findall('field')]
     check(ids == ['blocklists.general.categories', 'blocklists.general.exceptions'], 'form: the two fields, %r' % ids)

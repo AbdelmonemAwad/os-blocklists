@@ -17,7 +17,7 @@ class SettingsController extends ApiMutableModelControllerBase
     protected static $internalModelClass = '\OPNsense\BlockLists\BlockLists';
 
     /**
-     * The Web policies tab's grid (2026-11-20): each policy as config.xml holds it - its groups and users
+     * The Web policies tab's grid (2026-11-19): each policy as config.xml holds it - its groups and users
      * and its categories by their labels - and, from policies.py, the addresses it holds now and the
      * connections its cut by server name cut: counts, never a user's name or address.
      */

@@ -1,7 +1,7 @@
 #!/usr/local/bin/python3
 # SPDX-License-Identifier: BSD-2-Clause
 # Copyright (c) 2026 Abdelmonem Awad <eg2@live.com>
-"""The web policies by user (top-04, 2026-11-20): who each policy holds now, from what os-useridentity
+"""The web policies by user (top-04, 2026-11-19): who each policy holds now, from what os-useridentity
 publishes - for Unbound's blocklist (categories.py and its handler) and for the cut by server name
 (sni_cut.py) - and, run, what the page's grid shows of them.
 

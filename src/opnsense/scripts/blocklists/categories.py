@@ -26,7 +26,7 @@ client. Unbound reads the new dnsbl.json within 60 seconds, without a restart. T
 and the files, and runs configctl unbound dnsbl once a run, only when ACTIVE changed, or a rebuild is still
 owed (pending, or MARKER after an install).
 
-THE WEB POLICIES BY USER (2026-11-20, policies.py): the categories a policy names are fetched and kept as
+THE WEB POLICIES BY USER (2026-11-19, policies.py): the categories a policy names are fetched and kept as
 those for every client are, while "Web policies by user" is on; and ACTIVE's "users" holds, for each
 archive a policy blocks and the categories for every client do not, the addresses of the users the
 policies hold now - read from os-useridentity's map at each run, every five minutes, so a mapping reaches

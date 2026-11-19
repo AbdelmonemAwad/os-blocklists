@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: BSD-2-Clause
 # Copyright (c) 2026 Abdelmonem Awad <eg2@live.com>
 """A user's TLS connection cut by the server name it asks for, where a web policy by user blocks that
-name for that user (top-04, 2026-11-20).
+name for that user (top-04, 2026-11-19).
 
     sni_cut.py              one reading of what the log gained (the page's Apply, configctl blocklists sni)
     sni_cut.py --for 58     the same every EVERY seconds for 58 seconds (cron, every minute)

@@ -16,7 +16,7 @@ the $ and the escape keep example.com from passing example.com.evil.net; and a n
 is not given at all, so this policy holds no entry of its own for it. They apply to this policy only, as
 OPNsense's own allowlists do.
 
-THE WEB POLICIES BY USER (2026-11-20): ACTIVE's "users" names, for each archive a policy of the plugin's
+THE WEB POLICIES BY USER (2026-11-19): ACTIVE's "users" names, for each archive a policy of the plugin's
 blocks, the addresses of the users it holds now (categories.py, from os-useridentity's map). For each such
 archive and each family of address, one more policy, its source_nets those addresses, each an address of
 its own (/32, /128): OPNsense's module then decides a name of that archive for those clients by it, the

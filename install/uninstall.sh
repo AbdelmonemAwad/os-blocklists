@@ -39,7 +39,7 @@ service configd restart > /dev/null
 # So each try first waits for a running one to end - lockf on its lock file, up to 15 minutes, -k so the
 # file is left as it is - and dnsbl.json is read again only then. Five rebuilds at the most; where it
 # still holds the policy after them, this says so. Every policy of the plugin's - the one for every client
-# and those of the web policies by user (2026-11-20) - has an id that begins f188da6c-137b-41dd-b504-.
+# and those of the web policies by user (2026-11-19) - has an id that begins f188da6c-137b-41dd-b504-.
 tries=0
 while :; do
     [ -x /usr/bin/lockf ] && /usr/bin/lockf -k -t 900 /tmp/unbound-download_blocklists.tmp true > /dev/null 2>&1

@@ -42,7 +42,7 @@ class ServiceController extends ApiControllerBase
             $status['ids']['message'] = BlockLists::text($status['ids']['message'] ?? []);
             $status['ids']['problem'] = BlockLists::text($status['ids']['problem'] ?? '');
         }
-        /* the web policies by user (2026-11-20): why no one is held, the cut by server name's line, and the
+        /* the web policies by user (2026-11-19): why no one is held, the cut by server name's line, and the
            DNS part's, which categories.py keeps */
         if (isset($status['policies']) && is_array($status['policies'])) {
             $status['policies']['problem'] = BlockLists::text($status['policies']['problem'] ?? '');
@@ -128,7 +128,7 @@ class ServiceController extends ApiControllerBase
                 'refused' => BlockLists::text($row['refused'] ?? ''),
                 'chosen' => !empty($row['chosen']),
                 'applied' => !empty($row['applied']),
-                /* named by a web policy by user and not chosen for every client (2026-11-20) */
+                /* named by a web policy by user and not chosen for every client (2026-11-19) */
                 'policy' => !empty($row['policy']),
                 'state' => BlockLists::text($row['state'] ?? ''),
             ];
@@ -241,7 +241,7 @@ class ServiceController extends ApiControllerBase
      * does not wait for it), the web categories fetched and applied to Unbound in the background too
      * (categories.py --apply, 2026-11-19, which gives Unbound the web policies by user too), what the IPS
      * drops read once (ids_list.py, the alias it fills just made or removed), the cut by server name of the
-     * web policies by user read once (sni_cut.py, 2026-11-20) in the background, then a first round of
+     * web policies by user read once (sni_cut.py, 2026-11-19) in the background, then a first round of
      * cutting
      */
     public function applyAction()

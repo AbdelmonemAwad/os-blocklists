@@ -11,7 +11,7 @@ use OPNsense\Base\FieldTypes\BaseListField;
 use OPNsense\Core\Config;
 
 /**
- * The groups and users of os-useridentity a web policy by user is for (2026-11-20): its group rows and its
+ * The groups and users of os-useridentity a web policy by user is for (2026-11-19): its group rows and its
  * user rows, read from config.xml (OPNsense/UserIdentity), each by its uuid - the key os-useridentity keeps
  * for a row whatever its name becomes - and labelled with its name, its kind and the alias of its table.
  * Read from the configuration, not through os-useridentity's model, so the field loads where

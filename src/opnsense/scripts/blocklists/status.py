@@ -164,7 +164,7 @@ def main():
     except Exception as e:      # the rest of the page is read all the same
         ids = {'error': 'what the IPS drops could not be read: %s' % e}
 
-    # the web policies by user (top-04, 2026-11-20): the Web policies tab's lines
+    # the web policies by user (top-04, 2026-11-19): the Web policies tab's lines
     try:
         users = policies.page(root)
     except Exception as e:      # the rest of the page is read all the same

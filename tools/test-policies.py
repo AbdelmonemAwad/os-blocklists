@@ -1,7 +1,7 @@
 #!/usr/local/bin/python3
 # SPDX-License-Identifier: BSD-2-Clause
 # Copyright (c) 2026 Abdelmonem Awad <eg2@live.com>
-"""The web policies by user (top-04, 2026-11-20): policies.py, the Unbound handler's policies of the users,
+"""The web policies by user (top-04, 2026-11-19): policies.py, the Unbound handler's policies of the users,
 categories.py giving them to Unbound, and sni_cut.py - against os-useridentity's map and groups written
 here as it writes them, a config.xml with its rows, UT1's server, OPNsense's blocklists.py and Unbound
 module (the categories test's stand-ins, and a matcher that knows the client's address), Suricata's

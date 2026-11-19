@@ -19,7 +19,7 @@
 
 # Block Lists for OPNsense
 
-Block lists in one place: addresses, DNS names, UT1's web categories - for every client, and since 2026-11-20 by user, for the users User Identity (os-useridentity) names - countries and JA4 fingerprints of TLS clients, gathered into one page - and on a Sophos XGS ~~cut by the coprocessor in hardware~~ a cut connection dropped on the coprocessor at once where os-xgs-npu's "Cut in hardware" is on and outbound is blocked too, and else taken out of it with its state (the coprocessor holds no address list of its own to block by - os-xgs-npu's hardware-drop research, issue 519).
+Block lists in one place: addresses, DNS names, UT1's web categories - for every client, and since 2026-11-19 by user, for the users User Identity (os-useridentity) names - countries and JA4 fingerprints of TLS clients, gathered into one page - and on a Sophos XGS ~~cut by the coprocessor in hardware~~ a cut connection dropped on the coprocessor at once where os-xgs-npu's "Cut in hardware" is on and outbound is blocked too, and else taken out of it with its state (the coprocessor holds no address list of its own to block by - os-xgs-npu's hardware-drop research, issue 519).
 
 > ~~**Planned - nothing here runs yet.** This repository was opened on 2026-10-22 to hold
 > Block Lists as a plugin of its own. No code has been written or moved into it, and there is no
@@ -290,7 +290,7 @@ Block lists in one place: addresses, DNS names, UT1's web categories - for every
     plugin's is not.
   - *Without Unbound.* Where Unbound DNS is off, the tab says the categories have no effect; nothing
     breaks, and they apply once it is on.
-- **web policies by user** (since 2026-11-20, not yet on a firewall: [What is tested](#what-is-tested)) -
+- **web policies by user** (since 2026-11-19, not yet on a firewall: [What is tested](#what-is-tested)) -
   web categories blocked for the users of a policy rather than for every client, by DNS and by the server
   name their TLS clients ask for, on the **Web policies** tab, with **Web policies by user** on (off by
   default):
@@ -362,7 +362,7 @@ Block lists in one place: addresses, DNS names, UT1's web categories - for every
   with the exception that lets it through, and Unbound's own blocklist data - `dnsbl.json`, searched where
   it lies, never loaded whole - each entry for the name, or for a name above it where that entry is a
   wildcard one: for the web categories' policy, the entry and whether an exception lets the name
-  through - and since 2026-11-20 for the web policies by user the same, named so once, never their
+  through - and since 2026-11-19 for the web policies by user the same, named so once, never their
   networks, the addresses of users; for a policy of Unbound DNS: Blocklists, only that it holds the name, and its description -
   not its networks, its lists, its entries or its allowlist, since the tab is open to whoever may see
   Block Lists, who need not be allowed to see Unbound's settings. A name is not resolved, and not looked
@@ -469,7 +469,7 @@ hardware`). Without os-xgs-npu nothing changes.
   by IP among them. UT1's `urls` and `expressions` are not used: DNS cannot. The categories are UT1's,
   as UT1 publishes them, and are not checked here; UT1 asks that its categories be chosen, not all
   blocked at once. One policy for every client: ~~per network and per user it is phase 4 (top-04)~~
-  per user since 2026-11-20 (web policies by user, above, by server name too); per network it is not
+  per user since 2026-11-19 (web policies by user, above, by server name too); per network it is not
   offered here - a policy of Unbound DNS: Blocklists takes source networks.
 - **a web policy by user is as sure as User Identity's map** - it holds the addresses User Identity maps
   to its users, and User Identity maps the address its domain controller saw a logon from: a device's
@@ -750,7 +750,7 @@ busy log.
 In English: [IPS drops](docs/images/ips-drops/ips-drops-en.png),
 [Settings](docs/images/ips-drops/ips-settings-en.png).
 
-The web policies by user (2026-11-20) are tested by the checks only - not on a firewall, not with User
+The web policies by user (2026-11-19) are tested by the checks only - not on a firewall, not with User
 Identity's own collector or a domain controller, and not with Suricata. `tools/test-policies.py` writes User
 Identity's `map.json` and `groups.json` as its engine writes them, a config.xml with its rows and the
 policies, and Suricata's TLS lines, and stands in for OPNsense's `blocklists.py` and Unbound module (the
@@ -824,7 +824,7 @@ a run of the script is going on, or the rebuild is not done, it is owed to the n
 minutes. And it takes the IPS drops' alias, `blocklists_ids`, out of config.xml (switched off instead
 where a rule of the owner's names it), through OPNsense's own alias model, before its filter reload, and
 empties its table after it whatever names the alias - its addresses are the plugin's, held for a while - so
-no alias, rule, table or state of it stays. Since 2026-11-20 the rebuild looks for every policy of the
+no alias, rule, table or state of it stays. Since 2026-11-19 the rebuild looks for every policy of the
 plugin's by the first four parts of their ids, `f188da6c-137b-41dd-b504-`, so those of the web policies by
 user leave Unbound too; the cut by server name stops with the other scripts, and its record goes with
 `/var/db/os-blocklists`. Nothing of User Identity's is touched.

@@ -10,7 +10,7 @@ namespace OPNsense\BlockLists\Migrations;
 use OPNsense\Base\BaseModelMigration;
 
 /**
- * Version 1.1.0 (2026-11-20): the web policies by user. Two things are new: general.policies, the switch of
+ * Version 1.1.0 (2026-11-19): the web policies by user. Two things are new: general.policies, the switch of
  * "Web policies by user", off by default, and policies, the list of policies, empty. Nothing saved before
  * is changed. A firewall that had this model's settings has no value for the switch, and every script
  * that reads config.xml by element name takes a missing one for off (policies.py) - so it is written here,
