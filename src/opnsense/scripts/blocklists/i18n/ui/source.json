@@ -10,6 +10,7 @@
  "%s MiB",
  "%s addresses held by the policies now",
  "%s addresses held, each for %s minutes after its last drop",
+ "%s addresses not given to Unbound DNS, %s for a category and a family at most: by server name alone",
  "%s categories kept for the web policies by user",
  "%s connections cut now, %s in all",
  "%s could not be read: %s",

@@ -140,6 +140,11 @@ s.policies.on = false;
 R.status(s);
 out.problemsOff = {dnsProblem: line('bl-pol-dns-problem')};
 s = copy(base);
+s.categories.users.over = 3;
+s.categories.users.cap = 2048;
+R.status(s);
+out.over = {dns: line('bl-pol-dns')};
+s = copy(base);
 delete s.policies;
 R.status(s);
 out.none = {identity: line('bl-pol-identity'), held: line('bl-pol-held')};
@@ -256,6 +261,9 @@ def main():
           and 'the rebuild of the Unbound blocklist is owed to the next run' in problems['dns']['text']
           and problems['dns']['text'].endswith('Unbound DNS is off'),
           'Web policies: why no one is held, what the TLS log lacks, a rebuild owed, Unbound off - each said: %r' % (problems,))
+    check('3 addresses not given to Unbound DNS, 2,048 for a category and a family at most: by server name alone' in out['over']['dns']['text']
+          and 'not given to Unbound DNS' not in on['dns']['text'],
+          'Web policies: addresses over the cap of Unbound\'s policies - said, with the cap; none over - nothing: %r' % (out['over'],))
     check(problems['dnsProblem'] == {'text': 'no Query Forwarding of Unbound DNS goes to the domain controllers of User Identity',
                                      'shown': True} and not out['problemsOff']['dnsProblem']['shown'],
           'Web policies: domain members most likely asking their domain controllers - said under By DNS while on, '

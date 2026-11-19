@@ -27,7 +27,8 @@ update at one with host bits - and a handler is not validated, so this keeps tha
 of the other family, of more than one address or not written as one is left out, and said in Unbound's
 log. Users of the same categories share one policy, so a name is held once for them, not once a user;
 each of these policies holds every name of its archive - the memory of that archive again, for each
-family that has users. The exceptions apply to them as to the policy for every client.
+family that has users. The exceptions apply to them as to the policy for every client. At most NETS
+addresses a policy: Unbound's module tries them one by one at every query of a name the policy holds.
 
 Every policy of the plugin's carries a stamp: the SHA-256 of this handler's own source and of the ACTIVE
 it read. OPNsense copies a policy into dnsbl.json whole, so categories.py reads there which handler wrote
@@ -57,7 +58,12 @@ POLICY_PREFIX = 'f188da6c-137b-41dd-b504-'
 POLICY = POLICY_PREFIX + 'fe5d96a73483'
 DESCRIPTION = 'Block Lists: web categories (UT1)'
 USERS_DESCRIPTION = 'Block Lists: web policies by user, %s (%s)'
-NETS = 65536                    # addresses one policy of the users may hold; the rest are left out
+# addresses one policy of the users may hold; the rest are left out. OPNsense's Unbound module tries each
+# source network of a policy in turn, for every query of a name the policy holds, whoever asks (its
+# _in_network()): on a desktop computer about 0.3 ms at 1,000 addresses, 0.7 ms at 2,048 and 21 ms at
+# 65,536, for each policy tried - not measured on a firewall. categories.py (policies.NETS, the same)
+# gives no more, and the tab says how many are left out.
+NETS = 2048
 # the answer OPNsense's own policies give by default (its template: address 0.0.0.0, NXDOMAIN off)
 ADDRESS = '0.0.0.0'
 RCODE = 'NOERROR'

@@ -299,15 +299,23 @@ def policies_tests(tmp):
 
     # what Unbound is given: an archive each, the addresses each family apart, single addresses
     entries_ = categories.catalogue()
-    users = policies.unbound_users(resolved, entries_, set(), {'gambling', 'games'})
+    users, over = policies.unbound_users(resolved, entries_, set(), {'gambling', 'games'})
     check(users == {'gambling': {'categories': ['gambling'], 'nets': {'4': ['192.0.2.10/32', '192.0.2.16/32', '192.0.2.30/32'],
                                                                       '6': ['2001:db8::10/128']}},
-                    'games': {'categories': ['games'], 'nets': {'4': ['192.0.2.14/32']}}},
+                    'games': {'categories': ['games'], 'nets': {'4': ['192.0.2.14/32']}}} and over == 0,
           'unbound_users: an archive each, IPv4 and IPv6 apart, each address /32 or /128: %r' % (users,))
-    check(list(policies.unbound_users(resolved, entries_, {'gambling'}, {'gambling', 'games'})) == ['games'],
+    check(list(policies.unbound_users(resolved, entries_, {'gambling'}, {'gambling', 'games'})[0]) == ['games'],
           'unbound_users: an archive blocked for every client already left out')
-    check(list(policies.unbound_users(resolved, entries_, set(), {'games'})) == ['games'],
+    check(list(policies.unbound_users(resolved, entries_, set(), {'games'})[0]) == ['games'],
           'unbound_users: an archive not fetched yet left out')
+    # Unbound's module tries a policy's addresses one by one at each query of its names: NETS at most, the rest
+    # held by the cut by server name alone and counted for the tab
+    saved_nets, policies.NETS = policies.NETS, 2
+    users, over = policies.unbound_users(resolved, entries_, set(), {'gambling', 'games'})
+    check(users['gambling']['nets']['4'] == ['192.0.2.10/32', '192.0.2.16/32'] and users['gambling']['nets']['6'] == ['2001:db8::10/128']
+          and over == 1, 'unbound_users: at most NETS addresses a policy, the lowest kept, the one left out counted: %r %r' % (users, over))
+    policies.NETS = saved_nets
+    check(policies.NETS == 2048, 'NETS: a few thousand addresses a policy at most (Unbound\'s scan of them at each query)')
 
     # the TLS log: what the Intrusion Detection must log for the server name
     for label, args, want in (
@@ -494,10 +502,11 @@ def handler_tests(tmp):
     check(any('not one address of IPv4' in m for m in handler.logged) and any('cannot be chosen' in m for m in handler.logged),
           'handler: what is left out said in Unbound\'s log')
     tc.merge([h])       # OPNsense's own parse of each network (ip_network, strict) raises on none of them
-    handler.NETS = 1
+    check(handler.NETS == policies.NETS, 'handler: the same cap of addresses a policy as categories.py gives (policies.NETS)')
+    saved_nets, handler.NETS = handler.NETS, 1
     write(handler.ACTIVE, json.dumps({'categories': {}, 'exceptions': [], 'files': {}, 'users': {'gambling': users['gambling']}}))
     check(handler.UT1BlocklistHandler().get_policies()[0]['source_nets'] == ['192.0.2.10/32'], 'handler: at most NETS addresses a policy')
-    handler.NETS = 65536
+    handler.NETS = saved_nets
 
 
 def run_tests(tmp):
@@ -601,6 +610,20 @@ def run_tests(tmp):
     categories.run(now=now + 1200)
     check(not json.load(open(categories.STATUS))['reload']['pending'] and categories.written(categories.expected())
           and len(reloads) == 3, 'run: the next run rebuilds it')
+
+    # over the cap: the lowest addresses given to Unbound, the rest counted for the tab - the cut by server
+    # name alone holds them
+    saved_nets, policies.NETS = policies.NETS, 2
+    categories.run(now=now + 1350)
+    status, page = json.load(open(categories.STATUS)), categories.page(categories.settings())
+    check(status['policies']['over'] == 1 and status['policies']['cap'] == 2 and page['users']['over'] == 1
+          and page['users']['cap'] == 2
+          and json.load(open(categories.ACTIVE))['users']['gambling']['nets']['4'] == ['192.0.2.10/32', '192.0.2.16/32'],
+          'run: over the cap - the lowest addresses given to Unbound, the one left out counted for the tab: %r' % (status['policies'],))
+    policies.NETS = saved_nets
+    categories.run(now=now + 1400)
+    check(json.load(open(categories.STATUS))['policies']['over'] == 0 and categories.page(categories.settings())['users']['over'] == 0,
+          'run: under the cap again - nothing left out, nothing said')
 
     # a category for every client too: no policy of the users for it
     write(categories.CONFIG, config_text(general='gambling'))

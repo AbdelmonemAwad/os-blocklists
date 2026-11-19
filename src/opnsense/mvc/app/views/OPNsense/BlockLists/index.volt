@@ -181,6 +181,8 @@
                     (theirs.changed ? ', ' + "{{ lang._('last changed %s') }}".replace('%s', theirs.changed) : '') +
                     (theirs.entries ? ' · ' + count(theirs.entries) + ' ' + "{{ lang._('entries') }}" + ', ' + size(theirs.memory) +
                         ' ' + "{{ lang._('in Unbound, an estimate') }}" : '') +
+                    (theirs.over ? ' · ' + "{{ lang._('%s addresses not given to Unbound DNS, %s for a category and a family at most: by server name alone') }}"
+                        .replace('%s', count(theirs.over)).replace('%s', count(theirs.cap)) : '') +
                     (theirs.pending ? ' · ' + "{{ lang._('the rebuild of the Unbound blocklist is owed to the next run') }}" : '') +
                     (!web.unbound ? ' · ' + "{{ lang._('Unbound DNS is off') }}" : '');
             }

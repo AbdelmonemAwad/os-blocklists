@@ -529,6 +529,11 @@ hardware`). Without os-xgs-npu nothing changes.
   not measured. And OPNsense's Unbound module never caches a name its blocklist holds, for any client
   (`no_cache_store`), so a category of a policy loses Unbound's cache for every client, as one for every
   client does. It matches A, AAAA, CNAME and HTTPS queries only.
+- **the time of a web policy by user** - at every query of a name a policy holds, whoever asks, OPNsense's
+  Unbound module tries that policy's addresses one by one: on a desktop computer about 0.3 ms at 1,000
+  addresses, 0.7 ms at 2,048 and 21 ms at 65,536, for each policy tried - not measured on a firewall. So a
+  policy gives Unbound 2,048 addresses at most for a category and a family, the lowest; the others are
+  held by the cut by server name alone, and the tab says how many.
 - **by server name: what TLS shows in the clear** - QUIC (HTTP/3) is not in the Intrusion Detection's
   TLS log, and a client that hides its server name (Encrypted Client Hello) shows only its outer name; a
   browser on QUIC falls back to TLS where UDP 443 is blocked. Only TLS over TCP is cut, and only where

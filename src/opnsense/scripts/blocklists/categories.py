@@ -865,12 +865,13 @@ def run(now=None, apply=False):
     applied = {cid: archive for archive, cids in everyone.items() if archive in present for cid in cids}
     # the web policies by user: the addresses of the users they hold now, for each archive they block that
     # the categories for every client do not (policies.py); none where they are off or hold no one
-    users, held, nobody = {}, set(), None
+    # - at most policies.NETS addresses a policy: those left out (over) only the cut by server name holds
+    users, held, nobody, over, cap = {}, set(), None, 0, 0
     if named:
         import policies     # here: policies.py imports this module
         resolved, nobody = policies.now_of(conf['policies'], conf.get('root'), now)
-        users = policies.unbound_users(resolved, entries, set(applied.values()), present)
-        held = {net for item in users.values() for nets in item['nets'].values() for net in nets}
+        users, over = policies.unbound_users(resolved, entries, set(applied.values()), present)
+        held, cap = {net for item in users.values() for nets in item['nets'].values() for net in nets}, policies.NETS
     files = sorted(set(applied.values()) | set(users))
     # each file's SHA-256 in ACTIVE too: a changed copy changes ACTIVE, and so the stamp of the rebuild
     active = {'categories': dict(sorted(applied.items())), 'exceptions': conf['exceptions'] if files else [],
@@ -885,7 +886,8 @@ def run(now=None, apply=False):
     # what the page says of the policies' DNS part: written only when it changes, as the rest of STATUS
     was = status.get('policies') if isinstance(status.get('policies'), dict) else {}
     mine = {'addresses': len(held), 'archives': sorted(users), 'problem': nobody if named else None,
-            'categories': sorted(cid for cid in named if entries.get(cid) and entries[cid]['archive'] in present)}
+            'categories': sorted(cid for cid in named if entries.get(cid) and entries[cid]['archive'] in present),
+            'over': over, 'cap': cap}
     if (before_users.get('users') if isinstance(before_users, dict) else None) != (users or None) or not was:
         mine['changed'] = now
     else:
@@ -1032,7 +1034,10 @@ def page(conf, entries=None, status=None):
         'users': {'addresses': mine.get('addresses') or 0, 'entries': their, 'memory': their * per_name,
                   'changed': stamp(mine['changed']) if isinstance(mine.get('changed'), int) else '',
                   'categories': mine.get('categories') or [], 'problem': mine.get('problem') or '',
-                  'pending': bool((status.get('reload') or {}).get('pending'))},
+                  'pending': bool((status.get('reload') or {}).get('pending')),
+                  # addresses left out of Unbound's policies over their cap: the cut by server name alone
+                  'over': mine.get('over') if isinstance(mine.get('over'), int) else 0,
+                  'cap': mine.get('cap') if isinstance(mine.get('cap'), int) else 0},
     }
 
 

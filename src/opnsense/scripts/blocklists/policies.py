@@ -62,6 +62,9 @@ IDENTITY_SCRIPTS = '/usr/local/opnsense/scripts/useridentity'   # where os-useri
 SNI_STATUS = '/var/db/os-blocklists/sni/status.json'    # sni_cut.py's record: its cuts, by policy
 LIFETIME = 480          # os-useridentity's default lifetime of a mapping, minutes, where config.xml has none
 UPSTREAM = ('dhcp', 'pppoe', 'pptp', 'l2tp', 'ppp')     # an interface's address (and gateway) given by its upstream
+# addresses one policy of Unbound's for the users may hold - the handler's NETS, the same (test-policies.py
+# checks it): Unbound's module tries them one by one at every query of a name the policy holds
+NETS = 2048
 UUID = re.compile(r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\Z')
 
 
@@ -298,13 +301,15 @@ def infrastructure(root):
 
 
 def unbound_users(resolved, entries, general, present):
-    """What the handler gives Unbound for the policies: {archive: {'categories': [ids], 'nets': {'4': [...],
-    '6': [...]}}} - for each archive a policy blocks whose file is kept (present), the addresses of the
-    users it holds, each family apart and each an address of its own (/32, /128), as one policy of
-    Unbound's takes networks of one family and one size; an archive the categories for every client apply
-    already (general) is left out - every client is blocked from it. entries: the catalogue
+    """What the handler gives Unbound for the policies, and how many addresses are left out of it:
+    ({archive: {'categories': [ids], 'nets': {'4': [...], '6': [...]}}}, over) - for each archive a policy
+    blocks whose file is kept (present), the addresses of the users it holds, each family apart and each an
+    address of its own (/32, /128), as one policy of Unbound's takes networks of one family and one size;
+    an archive the categories for every client apply already (general) is left out - every client is
+    blocked from it. At most NETS addresses a policy, the lowest: over counts the addresses left out of one
+    at least, which only the cut by server name holds then. entries: the catalogue
     (categories.catalogue()), which says each category's archive."""
-    found = {}
+    found, given = {}, {}
     for address, held in sorted(resolved['addresses'].items()):
         family = '6' if ':' in address else '4'
         for cid in held['categories']:
@@ -318,14 +323,18 @@ def unbound_users(resolved, entries, general, present):
             if cid not in item['categories']:
                 item['categories'].append(cid)
             net = address + ('/128' if family == '6' else '/32')
-            nets = item['nets'].setdefault(family, [])
-            if net not in nets:
-                nets.append(net)
+            seen = given.setdefault((archive, family), set())
+            if net not in seen:
+                seen.add(net)
+                item['nets'].setdefault(family, []).append(net)
+    over = set()
     for item in found.values():
         item['categories'].sort()
         for family in item['nets']:
-            item['nets'][family].sort(key=lambda n: ipaddress.ip_network(n))
-    return dict(sorted(found.items()))
+            nets = sorted(item['nets'][family], key=lambda n: ipaddress.ip_network(n))
+            over.update(n.split('/')[0] for n in nets[NETS:])
+            item['nets'][family] = nets[:NETS]
+    return dict(sorted(found.items())), len(over)
 
 
 def sni_problem(root):
