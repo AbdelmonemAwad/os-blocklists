@@ -19,7 +19,7 @@
 
 # Block Lists for OPNsense
 
-Block lists in one place: addresses, DNS names, UT1's web categories, countries and JA4 fingerprints of TLS clients, gathered into one page - and on a Sophos XGS ~~cut by the coprocessor in hardware~~ a cut connection dropped on the coprocessor at once where os-xgs-npu's "Cut in hardware" is on and outbound is blocked too, and else taken out of it with its state (the coprocessor holds no address list of its own to block by - os-xgs-npu's hardware-drop research, issue 519).
+Block lists in one place: addresses, DNS names, UT1's web categories - for every client, and since 2026-11-20 by user, for the users User Identity (os-useridentity) names - countries and JA4 fingerprints of TLS clients, gathered into one page - and on a Sophos XGS ~~cut by the coprocessor in hardware~~ a cut connection dropped on the coprocessor at once where os-xgs-npu's "Cut in hardware" is on and outbound is blocked too, and else taken out of it with its state (the coprocessor holds no address list of its own to block by - os-xgs-npu's hardware-drop research, issue 519).
 
 > ~~**Planned - nothing here runs yet.** This repository was opened on 2026-10-22 to hold
 > Block Lists as a plugin of its own. No code has been written or moved into it, and there is no
@@ -290,13 +290,80 @@ Block lists in one place: addresses, DNS names, UT1's web categories, countries 
     plugin's is not.
   - *Without Unbound.* Where Unbound DNS is off, the tab says the categories have no effect; nothing
     breaks, and they apply once it is on.
+- **web policies by user** (since 2026-11-20, not yet on a firewall: [What is tested](#what-is-tested)) -
+  web categories blocked for the users of a policy rather than for every client, by DNS and by the server
+  name their TLS clients ask for, on the **Web policies** tab, with **Web policies by user** on (off by
+  default):
+  - *A policy* is a description, groups and users of User Identity (os-useridentity) and categories of
+    UT1, as the Web categories tab offers them - Adult never. Several policies may hold one user: the user
+    is blocked from the categories of all of them. The exceptions of the Web categories tab apply to every
+    policy, by DNS and by server name, as to the categories for every client. A category a policy names
+    and the Web categories tab does not is fetched as those are - by the firewall from UT1, as often as
+    "Fetch the lists" says - and held for the policies' users alone; the Web categories tab marks it.
+  - *Who, from User Identity.* A policy names User Identity's rows - its groups and its users - by their
+    uuid, so a row renamed there stays the same row here. Who they are now is User Identity's own: its
+    live map, `/var/db/os-useridentity/map.json` (each address with the user its domain controller last
+    saw logging on from it), and what its directory said of each user's groups, `groups.json` - read as
+    User Identity makes its own tables from them: a group row holds the users the directory put in that
+    group, a user row that user. Only an address User Identity names for sure is held: mapped now, its
+    expiry not passed; to one user - one User Identity marks shared, another user mapped to it within its
+    lifetime (a terminal server, a runas), is held by no policy; through a row switched on there, User
+    Identity installed and on; and never an address of the firewall's own (every interface's, its virtual
+    IPs, its NAT's external addresses - none at all where they cannot be read). Without User Identity, or
+    with it off, no policy holds anyone, and the tab says why. Nothing of User Identity's is changed.
+  - *By DNS.* `categories.py` (cron, every five minutes; the page's Apply at once) writes, for each
+    archive a policy blocks and the categories for every client do not already, the addresses of the
+    users it holds, and the handler gives Unbound a policy of its own for each archive and each family of
+    address - its source networks those addresses, each an address of its own (/32, /128), as one policy
+    of Unbound's takes networks of one family and one size: OPNsense's Unbound module decides a name for
+    the most specific network first, so a user's address is decided by the user's policy before the policy
+    for every client and before an owner's policy for a larger network. Users of the same categories share
+    one policy, so a name is held once for all of them, not once a user. Unbound's blocklist is rebuilt
+    only when those addresses change; a mapping reaches it within about six minutes - the run, then
+    Unbound's own minute - and leaves it the same way. The policies answer as the one for every client:
+    `0.0.0.0`, NOERROR. Every one carries the stamp of the rebuild, and a rebuild counts as done only when
+    all of them carry this one; their ids share the first four parts of the one for every client's,
+    `f188da6c-137b-41dd-b504-`.
+  - *By server name.* `sni_cut.py` reads the Intrusion Detection's TLS log, `eve.json`, every two seconds
+    through the minute: Suricata writes a `tls` line for each TLS connection it sees, with the name the
+    client asked for (SNI) where its TLS log carries it - in Services: Intrusion Detection:
+    Administration, advanced mode, **Enable eve TLS logging**, and **Eve TLS extended logging**, or `sni`
+    among **Eve TLS custom logging**, which overrides extended where it is set. The plugin turns none of
+    them on; the tab says what is missing. IDS mode, which only listens, is enough, on the interface the
+    users are on, where Suricata sees their own addresses, before NAT. For a line whose client a policy
+    holds, the name and each name above it are looked up in that policy's categories; where one holds it
+    and no exception covers it, the connection's pf states are killed by id - those of its two ends, made
+    no later than the line, as for a JA4 fingerprint - and, where os-xgs-npu is installed, it is dropped
+    on the coprocessor first (`hwdrop.drop_ends`, as `ja4_cut.py` calls it, with its deadline). A client
+    that tries again is cut again, a moment after its handshake each time. One line in the system log for
+    each connection cut, under `blocklists-sni`: the policy, the client's address and port, and the name -
+    the user's name only where User Identity's own **Log user names** is on. At most 200 connections are
+    cut at a reading, the rest at the next. Turned on, or the TLS log given the server name, it begins at
+    the log's end: nothing logged before is cut.
+  - *Never cut:* a line older than the user's mapping - the address may have been another's then - or
+    with no time; an address User Identity does not map, marks shared or maps to a user no policy holds; a
+    connection with an end that is the firewall's own; and one from an address managing the firewall - a
+    pf state to its web GUI or SSH port, read with the states at the cut.
+  - *The page.* The Web policies tab: the switch, with its Apply; how many addresses the policies hold
+    now; what the last run gave Unbound for them - its addresses, and the entries and the memory they
+    take there, an estimate - and the cut by server name's last line; a grid of the policies, each edited
+    in its dialog, with the addresses it holds now and the connections cut for it. Counts only: no user's
+    name and no address of a user is shown on the tab or given to the page by the status script. The
+    dialog lists User Identity's groups and users by name, which whoever may see Block Lists then sees -
+    the page's privilege says so. The Lookup tab names, for a name, the web policies by user that hold it,
+    never their networks.
+  - *Off.* Turned off, or Block Lists off, the next run of `categories.py` takes the users' policies out
+    of Unbound's blocklist and deletes a category no other policy or the Web categories tab chooses;
+    `sni_cut.py` reads nothing more and, turned on again, begins at the log's end. Never turned on, it
+    makes nothing.
 - **Lookup** (since 2026-11-19) - a name or an address in, every place of these lists that holds it out
   (`lookup.py`, read only): for an address, each of the plugin's pf tables that holds it (`pfctl -t
   <table> -T test <address>`); for a name, the web categories applied that hold it or a name above it,
   with the exception that lets it through, and Unbound's own blocklist data - `dnsbl.json`, searched where
   it lies, never loaded whole - each entry for the name, or for a name above it where that entry is a
   wildcard one: for the web categories' policy, the entry and whether an exception lets the name
-  through; for a policy of Unbound DNS: Blocklists, only that it holds the name, and its description -
+  through - and since 2026-11-20 for the web policies by user the same, named so once, never their
+  networks, the addresses of users; for a policy of Unbound DNS: Blocklists, only that it holds the name, and its description -
   not its networks, its lists, its entries or its allowlist, since the tab is open to whoever may see
   Block Lists, who need not be allowed to see Unbound's settings. A name is not resolved, and not looked
   up in pf's tables, which hold addresses. What is looked up is checked twice before anything runs - by the page's controller and by
@@ -401,7 +468,38 @@ hardware`). Without os-xgs-npu nothing changes.
   DoH services, to block that way round), and neither is a connection made straight to an address, HTTPS
   by IP among them. UT1's `urls` and `expressions` are not used: DNS cannot. The categories are UT1's,
   as UT1 publishes them, and are not checked here; UT1 asks that its categories be chosen, not all
-  blocked at once. One policy for every client: per network and per user it is phase 4 (top-04).
+  blocked at once. One policy for every client: ~~per network and per user it is phase 4 (top-04)~~
+  per user since 2026-11-20 (web policies by user, above, by server name too); per network it is not
+  offered here - a policy of Unbound DNS: Blocklists takes source networks.
+- **a web policy by user is as sure as User Identity's map** - it holds the addresses User Identity maps
+  to its users, and User Identity maps the address its domain controller saw a logon from: a device's
+  other address - its IPv6 address where the logon came over IPv4 - is not the user's here, and asks
+  Unbound as any client does; a device behind a router or NAT inside the network, or a terminal server
+  User Identity marks shared, is held by no policy. A mapping holds until User Identity ends it (its
+  lifetime, the MAC check, Forget all): an address handed on to another device meanwhile is still the
+  user's, here as in User Identity's own tables.
+- **web policies by DNS take about six minutes** - `categories.py` gives Unbound the users' addresses
+  at its run, every five minutes, and Unbound reads its blocklist within a minute; a user who has just
+  logged on is filtered by server name within seconds, by DNS within minutes, and an address that has
+  just left the map the same way round. Each change rebuilds Unbound's whole blocklist - the owner's
+  lists from its cache - and Unbound loads it whole: on a busy morning of logons, a rebuild every five
+  minutes at the most.
+- **the memory of a web policy by user** - each of their policies holds every name of its archive again,
+  one entry a name for each family of address that has users: Phishing and Malware for users on IPv4 and
+  on IPv6 is that category's names twice more. The page counts the entries and estimates their memory at
+  the bytes a name measured for the policy for every client, more than a second entry of a name takes -
+  not measured. And OPNsense's Unbound module never caches a name its blocklist holds, for any client
+  (`no_cache_store`), so a category of a policy loses Unbound's cache for every client, as one for every
+  client does. It matches A, AAAA, CNAME and HTTPS queries only.
+- **by server name: what TLS shows in the clear** - QUIC (HTTP/3) is not in the Intrusion Detection's
+  TLS log, and a client that hides its server name (Encrypted Client Hello) shows only its outer name; a
+  browser on QUIC falls back to TLS where UDP 443 is blocked. Only TLS over TCP is cut, and only where
+  Suricata sees the users' own addresses. A connection is cut within about two seconds of its line in
+  the log, after its handshake, so what it carries in those seconds passes.
+- **an owner's allowlist does not let a policy's name through for its users** - a user's address is
+  decided by the user's policy first, the most specific network; a name an allowlist of Unbound DNS:
+  Blocklists lets through for the user's network is still blocked for the user. The exceptions of the
+  Web categories tab are the way, for every policy at once; a policy has no exceptions of its own.
 - **an exception can let a name through an owner's broader wildcard** - Unbound's module decides at the
   first entry it meets, the name's own first and then each name above it: where a category holds
   `www.example.com`, an exception is `a.www.example.com` and one of the owner's policies holds all of
@@ -652,6 +750,43 @@ busy log.
 In English: [IPS drops](docs/images/ips-drops/ips-drops-en.png),
 [Settings](docs/images/ips-drops/ips-settings-en.png).
 
+The web policies by user (2026-11-20) are tested by the checks only - not on a firewall, not with User
+Identity's own collector or a domain controller, and not with Suricata. `tools/test-policies.py` writes User
+Identity's `map.json` and `groups.json` as its engine writes them, a config.xml with its rows and the
+policies, and Suricata's TLS lines, and stands in for OPNsense's `blocklists.py` and Unbound module (the
+categories test's, with a matcher that knows the client's address, as Unbound's `policy_match()` does),
+UT1's server, pf, `ifconfig`, os-xgs-npu's hwdrop and the system log. The plan's test first: two users on
+two devices, the first blocked from a category by DNS and by server name - a name of it and a name under it,
+on its IPv4 and its IPv6 address - the second let through. Then: a group row's users and a user row's held;
+an address marked shared, a mapping past its expiry, the firewall's own address, a row switched off in User
+Identity, a policy switched off, the switch, Block Lists or User Identity off, User Identity not installed,
+its map unreadable or of another form - no one held, and said; Unbound given a policy for each archive and
+family, decided first for the users' addresses and for no other client, ahead of the policy for every
+client and of an owner's policy for the network - whose allowlist does not let a policy's name through for
+its user - the exceptions anchored for the users too, a name once a policy though its file has it twice;
+host bits, two addresses, an address with no length or written long, the other family, Adult - left out
+before OPNsense's parser would stop on them; every policy stamped, a rebuild that wrote nothing owed and
+done at the next run; `categories.py` fetching a policy's categories, rebuilding only when the addresses
+change, leaving out the archive of a category for every client, and taking all of it out when the
+policies or Block Lists are off; `sni_cut.py` cutting both halves of a connection translated by NAT,
+dropping in hardware once and before the kills, refusing a line older than the mapping, a manager's
+address, an end of the firewall's and a name an exception covers, naming the user in the system log only
+with User Identity's Log user names on, beginning at the log's end, reading a rotated log's rest, keeping
+to its budget, passing over the log where no one is held, cutting nothing where the firewall's addresses
+cannot be read or the TLS log lacks the server name; and the removers rebuilding Unbound while a policy of
+the users is there. `tools/test-policies.php` runs the groups and users field with a configuration tree of
+its own (the switched-off mark, a row gone kept and marked), the model, its migration, the policy
+endpoints and the grid's counts, the texts translated and Apply's order; `tools/test-page.py` runs the page's
+script under node with a stand-in for jQuery: the tab's lines on, off, without User Identity and with each
+reason said, the grid's endpoints and formatters, the Web categories tab's mark and the Lookup tab's lines.
+Each part was broken in a copy of the tree and a test failed for each (36 mutations).
+
+To be run on a firewall before this is merged: User Identity's own map from a domain controller's logons,
+the two users on two devices - by DNS, `dig` from each, and by server name, a browser on each, with the
+Intrusion Detection's extended TLS log on - Unbound's memory with a large category for users on IPv4 and on
+IPv6, the time from a logon to the DNS block, the cut in hardware on the coprocessor, the page and its
+dialog in both languages, and a removal with policies applied.
+
 ## Installation
 
 It is not in the OPNsense plugin repository, so there is no `pkg install os-blocklists`.
@@ -689,7 +824,10 @@ a run of the script is going on, or the rebuild is not done, it is owed to the n
 minutes. And it takes the IPS drops' alias, `blocklists_ids`, out of config.xml (switched off instead
 where a rule of the owner's names it), through OPNsense's own alias model, before its filter reload, and
 empties its table after it whatever names the alias - its addresses are the plugin's, held for a while - so
-no alias, rule, table or state of it stays.
+no alias, rule, table or state of it stays. Since 2026-11-20 the rebuild looks for every policy of the
+plugin's by the first four parts of their ids, `f188da6c-137b-41dd-b504-`, so those of the web policies by
+user leave Unbound too; the cut by server name stops with the other scripts, and its record goes with
+`/var/db/os-blocklists`. Nothing of User Identity's is touched.
 
 **From a release's package.** A release carries `os-blocklists-<version>.pkg` and `SHA256SUMS`,
 built by `tools/make-package.sh` in the release workflow; ~~installing it has not been tested yet~~
