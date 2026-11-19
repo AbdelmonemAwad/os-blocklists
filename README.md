@@ -803,31 +803,39 @@ policies, and Suricata's TLS lines, and stands in for OPNsense's `blocklists.py`
 categories test's, with a matcher that knows the client's address, as Unbound's `policy_match()` does),
 UT1's server, pf, `ifconfig`, os-xgs-npu's hwdrop and the system log. The plan's test first: two users on
 two devices, the first blocked from a category by DNS and by server name - a name of it and a name under it,
-on its IPv4 and its IPv6 address - the second let through. Then: a group row's users and a user row's held;
-an address marked shared, a mapping past its expiry, the firewall's own address, a row switched off in User
+on its IPv4 and its IPv6 address - the second let through. Then: a group row's users and a user row's held,
+the user row's still where User Identity's groups cannot be read; an address marked shared, a mapping past
+its expiry, the firewall's own address, one it depends on - a gateway, a dynamic gateway, a DNS server, a
+forwarding server of Unbound, a VPN peer of any address taken as none - a row switched off in User
 Identity, a policy switched off, the switch, Block Lists or User Identity off, User Identity not installed,
 its map unreadable or of another form - no one held, and said; Unbound given a policy for each archive and
 family, decided first for the users' addresses and for no other client, ahead of the policy for every
 client and of an owner's policy for the network - whose allowlist does not let a policy's name through for
 its user, but for an exact entry of his own lets that name through for the user too - the exceptions
-anchored for the users too, a name once a policy though its file has it twice;
-host bits, two addresses, an address with no length or written long, the other family, Adult - left out
-before OPNsense's parser would stop on them; every policy stamped, a rebuild that wrote nothing owed and
-done at the next run; `categories.py` fetching a policy's categories, rebuilding only when the addresses
-change, leaving out the archive of a category for every client, and taking all of it out when the
-policies or Block Lists are off; `sni_cut.py` cutting both halves of a connection translated by NAT,
+anchored for the users too, a name once a policy though its file has it twice, 2,048 addresses a policy at
+most and the rest counted for the tab; a held user's question passed on by its domain controller not held,
+and the tab's warning where Unbound forwards nothing to User Identity's domain controllers, for each way
+it may; host bits, two addresses, an address with no length or written long, the other family, Adult -
+left out before OPNsense's parser would stop on them; every policy stamped, a rebuild that wrote nothing
+owed and done at the next run; `categories.py` fetching a policy's categories, rebuilding only when the
+addresses change, leaving out the archive of a category for every client, and taking all of it out when
+the policies or Block Lists are off; `sni_cut.py` cutting both halves of a connection translated by NAT,
 dropping in hardware once and before the kills, refusing a line older than the mapping, an end of the
 firewall's and a name an exception covers, cutting a user with the web GUI open like any other and never
-the web GUI's own connection, naming the user in the system log only
-with User Identity's Log user names on, beginning at the log's end, reading a rotated log's rest, keeping
-to its budget, passing over the log where no one is held, cutting nothing where the firewall's addresses
-cannot be read or the TLS log lacks the server name; and the removers rebuilding Unbound while a policy of
-the users is there. `tools/test-policies.php` runs the groups and users field with a configuration tree of
-its own (the switched-off mark, a row gone kept and marked), the model, its migration, the policy
-endpoints and the grid's counts, the texts translated and Apply's order; `tools/test-page.py` runs the page's
-script under node with a stand-in for jQuery: the tab's lines on, off, without User Identity and with each
-reason said, the grid's endpoints and formatters, the Web categories tab's mark and the Lookup tab's lines.
-Each part was broken in a copy of the tree and a test failed for each (36 mutations).
+the web GUI's own connection, naming the user in the system log only with User Identity's Log user names
+on, beginning at the log's end, reading a rotated log's rest, keeping to its budget, passing over the log
+where no one is held, cutting nothing where the firewall's addresses cannot be read or the TLS log lacks
+the server name, saying from the settings - each way an interface leads to a gateway, outbound NAT off or
+hybrid - and from twenty IPv4 lines of the firewall's own address that the users are seen after NAT, IPv6
+cut all the same; and the removers rebuilding Unbound while a policy of the users is there.
+`tools/test-policies.php` runs the groups and users field with a configuration tree of its own (the
+switched-off mark, a row gone kept and marked), the model, its migration, the policy endpoints and the
+grid's counts, the texts translated - the DNS part's warning too - and Apply's order; `tools/test-page.py`
+runs the page's script under node with a stand-in for jQuery: the tab's lines on, off, without User
+Identity and with each reason said, the DNS part's warning, the addresses over the cap, the grid's
+endpoints and formatters, the Web categories tab's mark and the Lookup tab's lines; and reads what the tab,
+the switch's help and the page's privilege tell the owner. Each part was broken in a copy of the tree and a
+test failed for each (36 mutations at the build, 18 more at the review's fixes).
 
 To be run on a firewall before this is merged: User Identity's own map from a domain controller's logons,
 the two users on two devices - by DNS, each device asking with its own resolver (`nslookup` with no server,

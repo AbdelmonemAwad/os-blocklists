@@ -4,10 +4,11 @@
 """The page's script (index.volt), run under node with a stand-in for jQuery and OPNsense's page helpers -
 the Web policies tab (2026-11-19) above all: its lines drawn from a status as status.py and the service
 controller give it (on, off, User Identity not installed, a reason no one is held, the TLS log without the
-server name), its grid's endpoints and formatters (a list field shown by its labels, the counts), the Web
-categories grid's state of a category a policy alone names, and the Lookup tab naming the policies by user
-once, never their addresses. The template's texts are put in as their English msgids. No OPNsense, no
-browser:
+server name, domain members most likely asking their domain controllers, addresses over Unbound's cap),
+its grid's endpoints and formatters (a list field shown by its labels, the counts), the Web categories
+grid's state of a category a policy alone names, and the Lookup tab naming the policies by user once, never
+their addresses. Then what the tab, the switch's help and the page's privilege tell the owner (texts()).
+The template's texts are put in as their English msgids. No OPNsense, no browser:
 
     python3 tools/test-page.py
 

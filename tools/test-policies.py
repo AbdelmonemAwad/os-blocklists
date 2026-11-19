@@ -10,21 +10,26 @@ eve.json, pf, ifconfig, os-xgs-npu's hwdrop and the system log stood in for. No 
     python3 tools/test-policies.py
 
 The plan's test, first: two users on two devices, the first blocked from a category by DNS and by SNI, the
-second let through. Then who a policy holds - a group's users and a user's, by os-useridentity's rows -
-and who it never does: an address os-useridentity marks shared, a mapping past its expiry, an address of
-the firewall's, a row switched off there, a policy switched off, the switch or Block Lists off,
-os-useridentity off, not installed or its map unreadable. Unbound: one policy for each archive and family
-of address, ahead of the one for every client and of an owner's policy for a larger network, the exceptions
-anchored, nothing but single addresses given as networks, adult refused, every policy stamped, and the
-rebuild done only when every one of them is. categories.py: the policies' categories fetched and kept, a
-rebuild only when the addresses change, those of a category for every client left out, all of it taken
-out when the policies or Block Lists are off. sni_cut.py: a connection cut by the name its client asks for
-and only where a policy holds that client for it - not a line older than the mapping, not an end of the
-firewall's, not a name an exception covers; a user with the firewall's web GUI open cut all the same, the
-GUI's own connection never - dropped in hardware first, one line in the system log naming the user only
-where os-useridentity says so; the log read from its end when turned on, its rotation, the budget of a
-reading, the TLS log without the server name. The removers taking a policy of the users out of Unbound.
-Documentation addresses throughout.
+second let through. Then who a policy holds - a group's users and a user's, by os-useridentity's rows, its
+user rows still where its groups cannot be read - and who it never does: an address os-useridentity marks
+shared, a mapping past its expiry, an address of the firewall's or one it depends on (a gateway, a DNS
+server, a forwarding server of Unbound, a dynamic gateway - a VPN peer of any address none), a row switched
+off there, a policy switched off, the switch or Block Lists off, os-useridentity off, not installed or its
+map unreadable. Unbound: one policy for each archive and family of address, ahead of the one for every
+client and of an owner's policy for a larger network - his exact entry with his allowlist excepted - the
+exceptions anchored, nothing but single addresses given as networks, NETS of them at most and the rest
+counted, adult refused, every policy stamped, and the rebuild done only when every one of them is; a held
+user's question forwarded by its domain controller not held, and the tab's warning where Unbound sends
+nothing to a domain controller. categories.py: the policies' categories fetched and kept, a rebuild only
+when the addresses change, those of a category for every client left out, all of it taken out when the
+policies or Block Lists are off. sni_cut.py: a connection cut by the name its client asks for and only
+where a policy holds that client for it - not a line older than the mapping, not an end of the firewall's,
+not a name an exception covers; a user with the firewall's web GUI open cut all the same, the GUI's own
+connection never - dropped in hardware first, one line in the system log naming the user only where
+os-useridentity says so; the log read from its end when turned on, its rotation, the budget of a reading,
+the TLS log without the server name; the Intrusion Detection seeing the users after NAT, said from its
+settings and from the lines it logs, IPv6 cut all the same. The removers taking a policy of the users out
+of Unbound. Documentation addresses throughout.
 """
 import importlib.util
 import io

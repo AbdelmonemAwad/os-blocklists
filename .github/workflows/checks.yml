@@ -117,8 +117,9 @@ jobs:
       - name: The web policies' field, model and endpoints
         run: php tools/test-policies.php
 
-      # The page's script under node with a stand-in for jQuery: the Web policies tab's lines and grid,
-      # the Web categories tab's mark of a policy's category, the Lookup tab naming the policies.
+      # The page's script under node with a stand-in for jQuery: the Web policies tab's lines, warnings and
+      # grid, the Web categories tab's mark of a policy's category, the Lookup tab naming the policies - and
+      # what the tab, the switch's help and the page's privilege tell the owner of the policies' limits.
       - name: The page draws the web policies
         run: python3 tools/test-page.py
 

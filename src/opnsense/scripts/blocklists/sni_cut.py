@@ -10,10 +10,11 @@ name for that user (top-04, 2026-11-19).
 
 THE SERVER NAME is read from the Intrusion Detection's eve.json: Suricata writes a "tls" line for each TLS
 connection it sees, and in it the name the client asked for (SNI, "sni") where its TLS log carries it -
-Services: Intrusion Detection: Administration, advanced mode: Enable eve TLS logging, and Eve TLS
-extended logging, or sni among Eve TLS custom logging, which overrides extended where it is set
-(policies.sni_problem()). Nothing of the Intrusion Detection is turned on here: the page says what is
-missing. IDS mode, which only listens, is enough; Suricata must see the users' own addresses - on the
+Services: Intrusion Detection: Administration, advanced mode: Enable eve TLS logging, and sni among Eve
+TLS custom logging, which overrides extended where it is set, or Eve TLS extended logging, which writes the
+certificates too (policies.sni_problem()). Either keeps every client's server names for as long as the
+Intrusion Detection keeps its logs. Nothing of the Intrusion Detection is turned on here: the page says what
+is missing. IDS mode, which only listens, is enough; Suricata must see the users' own addresses - on the
 interface they are on, before NAT - as os-useridentity maps those. Where it listens only on interfaces that
 lead to a gateway (WAN, OPNsense's default) the tab says so (policies.nat_problem()), and where the IPv4 TLS
 lines read come only from the firewall's own address, this line does (seen()): it sees the users' IPv4
