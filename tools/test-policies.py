@@ -218,11 +218,12 @@ def policies_tests(tmp):
           and '<' not in got[0]['description'],
           'read: a row without a uuid left out; a user that is no uuid, a category that is no id left out: %r' % (got,))
 
-    entries, groups, error = policies.identity_files()
+    entries, groups, error, note = policies.identity_files()
     own = policies.own_addresses(root)
     resolved = policies.resolve(conf, entries, groups, now, own)
     held = resolved['addresses']
-    check(sorted(held) == ['192.0.2.10', '192.0.2.14', '192.0.2.16', '192.0.2.30', '2001:db8::10'] and error is None,
+    check(sorted(held) == ['192.0.2.10', '192.0.2.14', '192.0.2.16', '192.0.2.30', '2001:db8::10'] and error is None
+          and note is None,
           'resolve: Staff\'s users (by the directory\'s groups) and grace (a user row), IPv4 and IPv6: %r' % (sorted(held),))
     check(held['192.0.2.10'] == {'user': 'alice', 'policies': [P_STAFF], 'categories': ['gambling'], 'first': now - 300}
           and held['192.0.2.14']['policies'] == [P_GRACE] and held['192.0.2.14']['categories'] == ['games'],
@@ -254,13 +255,20 @@ def policies_tests(tmp):
     check(policies.identity_files()[2]['text'] == 'the map of User Identity is of a form not known here',
           'identity_files: a map of a version not known here - not read, said')
     os.unlink(policies.MAP)
-    check(policies.identity_files() == ({}, groups, None), 'identity_files: no map yet - no one mapped, no error')
+    check(policies.identity_files() == ({}, groups, None, None), 'identity_files: no map yet - no one mapped, no error')
     write(policies.MAP, json.dumps(identity_map(now)))
     write(policies.GROUPS, '[1')
-    e, g, err = policies.identity_files()
-    check(e and g == {} and 'groups' in err['text'] and sorted(policies.resolve(conf, e, g, now, own)['addresses']) == ['192.0.2.14'],
-          'identity_files: groups unreadable - no group row holds anyone, a user row still does')
+    e, g, err, note = policies.identity_files()
+    check(e and g == {} and err is None and note['text'] == 'the groups of User Identity could not be read: no group row holds anyone',
+          'identity_files: groups unreadable - the map kept, the groups none, said apart from an error: %r' % ((err, note),))
+    # as the page and categories.py take it, through now_of(): the user row holds its user all the same
+    got, why = policies.now_of(conf, root, now)
+    check(sorted(got['addresses']) == ['192.0.2.14'] and why == note,
+          'now_of: groups unreadable - grace (a user row) still held, no group row\'s user, and the line says why: %r %r'
+          % (sorted(got['addresses']), why))
     write(policies.GROUPS, json.dumps(GROUPS))
+    got, why = policies.now_of(conf, root, now)
+    check(sorted(got['addresses']) == sorted(held) and why is None, 'now_of: the groups read again - everyone held, nothing said')
 
     # what Unbound is given: an archive each, the addresses each family apart, single addresses
     entries_ = categories.catalogue()
@@ -711,6 +719,18 @@ def sni_tests(tmp):
           'sni: one connection at a reading - the second at the next: %r %r' % (first, sorted(killed)))
     sni_cut.BUDGET = 200
     w.save()            # the record the page's grid reads: each policy's cuts
+
+    # the groups unreadable: a user row's user (grace) cut all the same, a group row's (alice) not, and said
+    write(policies.GROUPS, '[1')
+    killed.clear()
+    t = time.time()
+    log(tls('192.0.2.10', 50001, '203.0.113.80', 443, 'casino.example', t), tls('192.0.2.14', 50003, '203.0.113.81', 443, 'play.example', t))
+    w.who_at = None
+    w.once(now=now + 17)
+    check(killed == ['00000000000000b4'] and 'no group row holds anyone' in sni_cut.english(w.message({})),
+          'sni: the groups unreadable - grace (a user row) cut all the same, alice (a group row) not, and said: %r' % (killed,))
+    write(policies.GROUPS, json.dumps(GROUPS))
+    w.who_at = None
 
     # no one held: the log passed over unread
     write(policies.MAP, json.dumps({'version': 1, 'map': {}}))

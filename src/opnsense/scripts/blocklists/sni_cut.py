@@ -236,12 +236,14 @@ class Watch:
                 key.append(None)
         if key != self.who_key or self.who_at is None or now - self.who_at >= WHO_EVERY:
             self.who_key, self.who_at = key, now
-            entries, groups, error = policies.identity_files()
+            entries, groups, error, note = policies.identity_files()
             self.why = policies.problem(mine, error)
             if self.own is None:
                 self.why = self.why or T('the firewall addresses could not be read: nothing is cut')
             self.resolved = policies.resolve(mine, entries if self.why is None else {}, groups, now,
                                              self.own if self.own is not None else cut.Matcher([]))
+            # the groups unreadable: the user rows hold their users all the same, and the line says so
+            self.why = self.why or note
 
     def archives_of(self, cids):
         """The archives of these categories, in their order, each once: where their names are kept."""

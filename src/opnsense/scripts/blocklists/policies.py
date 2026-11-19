@@ -120,18 +120,19 @@ def read(root):
 
 
 def identity_files(map_path=None, groups_path=None):
-    """(the map's entries {address: entry}, the groups {user: {'in': [row names, lower case]}}, error):
-    error a T() where os-useridentity's map could not be read or is of a form not known here - nothing is
-    held then. No map yet is no one mapped; no groups yet is no user in a group."""
+    """(the map's entries {address: entry}, the groups {user: {'in': [row names, lower case]}}, error,
+    note): error a T() where os-useridentity's map could not be read or is of a form not known here -
+    nothing is held then; note a T() where only its groups could not be read - a user row holds its user all
+    the same, a group row no one. No map yet is no one mapped; no groups yet is no user in a group."""
     try:
         with open(map_path or MAP, encoding='utf-8') as handle:
             data = json.load(handle)
     except FileNotFoundError:
         data = {'version': 1, 'map': {}}
     except (OSError, ValueError):
-        return {}, {}, T('the map of User Identity could not be read')
+        return {}, {}, T('the map of User Identity could not be read'), None
     if not isinstance(data, dict) or data.get('version') != 1 or not isinstance(data.get('map'), dict):
-        return {}, {}, T('the map of User Identity is of a form not known here')
+        return {}, {}, T('the map of User Identity is of a form not known here'), None
     try:
         with open(groups_path or GROUPS, encoding='utf-8') as handle:
             found = json.load(handle)
@@ -141,8 +142,8 @@ def identity_files(map_path=None, groups_path=None):
     except (OSError, ValueError):
         users = None
     if not isinstance(users, dict):
-        return data['map'], {}, T('the groups of User Identity could not be read: no group row holds anyone')
-    return data['map'], users, None
+        return data['map'], {}, None, T('the groups of User Identity could not be read: no group row holds anyone')
+    return data['map'], users, None, None
 
 
 def number(value):
@@ -311,15 +312,16 @@ def config_root(path=None):
 
 
 def now_of(conf, root, now=None):
-    """(resolve()'s answer for now, why nothing is held or None): os-useridentity's files read, and the
-    firewall's own addresses where a policy may hold anyone."""
+    """(resolve()'s answer for now, why or None): os-useridentity's files read, and the firewall's own
+    addresses where a policy may hold anyone. why: why no policy holds anyone - or, its groups unreadable,
+    why no group row does, its user rows holding their users all the same."""
     now = time.time() if now is None else now
-    entries, groups, error = identity_files()
+    entries, groups, error, note = identity_files()
     why = problem(conf, error)
     own = own_addresses(root) if conf['on'] and entries and why is None else cut.Matcher([])
     if own is None:
         why = T('the firewall addresses could not be read: no policy holds anyone')
-    return resolve(conf, entries if why is None else {}, groups, now, own), why
+    return resolve(conf, entries if why is None else {}, groups, now, own), why or note
 
 
 def page(root):
