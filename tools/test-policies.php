@@ -434,14 +434,17 @@ namespace {
     \OPNsense\Core\Backend::$answers['blocklists status'] = json_encode(['categories' => ['message' => [], 'rows' => [], 'refused' => [],
         'users' => ['addresses' => 2, 'problem' => $t('User Identity is off: no policy holds anyone')]],
         'policies' => ['on' => true, 'problem' => $t('User Identity is off: no policy holds anyone'),
+                       'dns' => ['problem' => $t('DNS THROUGH THE DOMAIN CONTROLLERS')],
                        'sni' => ['problem' => '', 'message' => [$t('%s addresses held by the policies now', '2'),
                                                                 $t('%s connections cut now, %s in all', 1, 3)]]]]);
     $GLOBALS['translations'] = ['User Identity is off: no policy holds anyone' => 'UI OFF',
-                                '%s connections cut now, %s in all' => '%s/%s'];
+                                '%s connections cut now, %s in all' => '%s/%s',
+                                'DNS THROUGH THE DOMAIN CONTROLLERS' => 'DCS'];
     $status = (new \OPNsense\BlockLists\Api\ServiceController())->statusAction();
     check($status['policies']['problem'] === 'UI OFF' && $status['policies']['sni']['message'] === '2 addresses held by the policies now; 1/3'
-        && $status['policies']['sni']['problem'] === '' && $status['categories']['users']['problem'] === 'UI OFF',
-        'status: the policies\' texts made the page\'s language: ' . json_encode($status['policies']));
+        && $status['policies']['sni']['problem'] === '' && $status['categories']['users']['problem'] === 'UI OFF'
+        && $status['policies']['dns']['problem'] === 'DCS',
+        'status: the policies\' texts made the page\'s language, the DNS part\'s warning too: ' . json_encode($status['policies']));
     $GLOBALS['translations'] = [];
     \OPNsense\Core\Backend::$answers['blocklists apply'] = json_encode(['status' => 'ok', 'changes' => []]);
     \OPNsense\Core\Backend::$calls = [];

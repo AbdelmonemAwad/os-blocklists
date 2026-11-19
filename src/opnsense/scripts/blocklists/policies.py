@@ -180,6 +180,16 @@ def address_of(text):
     return str(mapped or address)
 
 
+def one_address(text):
+    """The address a field names - an address, or a network of one address - as address_of() writes it, or
+    None."""
+    try:
+        network = ipaddress.ip_network(str(text).strip(), strict=False)
+    except ValueError:
+        return None
+    return address_of(network.network_address) if network.num_addresses == 1 else None
+
+
 def problem(conf, error=None):
     """Why no policy holds anyone now, a T(), or None."""
     identity = conf['identity']
@@ -334,6 +344,28 @@ def sni_problem(root):
     return None
 
 
+def dns_problem(root):
+    """Why the DNS part most likely holds no domain member, a T(), or None. Unbound knows a client by the
+    address its query comes from (OPNsense's Unbound module: the reply's address), so a policy holds by DNS
+    only a client that asks Unbound itself. A domain member that asks its domain controllers - the usual
+    setting of an Active Directory network - reaches Unbound from a domain controller's address, which
+    os-useridentity never maps. Said where User Identity names its domain controllers and Unbound sends
+    nothing to any of them: no entry of Query Forwarding (DNS over TLS or forward, switched on) has one as
+    its server, and Use System Nameservers is off or names none - a firewall whose Unbound forwards to the
+    domain controllers is one its members may ask."""
+    ident = root.find('OPNsense/UserIdentity/general') if root is not None else None
+    dcs = {one_address(a) for a in split(text_of(ident, 'domain_controllers'))} - {None}
+    if not dcs:
+        return None
+    servers = [text_of(dot, 'server') for dot in root.findall('OPNsense/unboundplus/dots/dot') if text_of(dot, 'enabled', '1') == '1']
+    if text_of(root, 'OPNsense/unboundplus/forwarding/enabled') == '1':
+        servers += [element.text or '' for element in root.findall('system/dnsserver')]
+    if dcs & {one_address(s) for s in servers}:
+        return None
+    # one literal: tools/check-strings.py takes each msgid of this file as it is written, one at a time
+    return T("no Query Forwarding of Unbound DNS goes to the domain controllers of User Identity: domain members that ask their domain controllers for DNS - the usual setting of an Active Directory network - reach Unbound from those, and by DNS no policy holds them. Point their DNS at the firewall and forward the domain's zones to the domain controllers there, or rely on the cut by server name")
+
+
 def nat_problem(root):
     """Why the cut by server name sees no user's IPv4 connection though it reads the TLS log, a T(), or
     None: the Intrusion Detection listens only on interfaces that lead to a gateway - wan (OPNsense's
@@ -386,20 +418,23 @@ def now_of(conf, root, now=None):
 
 
 def page(root):
-    """The Web policies tab's state, for status.py: the switch, os-useridentity's, the cut by server name's
-    and the rows' counts - never a user's name or address."""
+    """The Web policies tab's state, for status.py: the switch, os-useridentity's, the DNS part's and the cut
+    by server name's, and the rows' counts - never a user's name or address."""
     conf = read(root)
     resolved, why = now_of(conf, root)
     rows = [r for r in conf['rows'] if r['enabled']]
     record = categories.load(SNI_STATUS, {})
     record = record if isinstance(record, dict) else {}
     last = record.get('last') if isinstance(record.get('last'), dict) else {}
+    identity = conf['identity']
     return {
         'on': conf['on'], 'switch': conf['switch'], 'policies': len(conf['rows']), 'enabled': len(rows),
-        'identity': {'installed': conf['identity']['installed'], 'enabled': conf['identity']['enabled'],
-                     'groups': sum(1 for r in conf['identity']['rows'].values() if r['kind'] == 'group'),
-                     'users': sum(1 for r in conf['identity']['rows'].values() if r['kind'] == 'user')},
+        'identity': {'installed': identity['installed'], 'enabled': identity['enabled'],
+                     'groups': sum(1 for r in identity['rows'].values() if r['kind'] == 'group'),
+                     'users': sum(1 for r in identity['rows'].values() if r['kind'] == 'user')},
         'problem': why if conf['on'] else None, 'addresses': len(resolved['addresses']),
+        # the DNS part: where the domain members most likely ask their domain controllers, not Unbound
+        'dns': {'problem': dns_problem(root) if conf['on'] and identity['installed'] and identity['enabled'] else None},
         # the cut by server name: why it reads nothing, or why it sees no user's IPv4 connection
         'left_out': resolved['left_out'], 'sni': {'problem': (sni_problem(root) or nat_problem(root)) if conf['on'] else None,
                                                   'message': last.get('message') if isinstance(last.get('message'), list) else []},

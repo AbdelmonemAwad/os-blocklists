@@ -42,10 +42,12 @@ class ServiceController extends ApiControllerBase
             $status['ids']['message'] = BlockLists::text($status['ids']['message'] ?? []);
             $status['ids']['problem'] = BlockLists::text($status['ids']['problem'] ?? '');
         }
-        /* the web policies by user (2026-11-19): why no one is held, the cut by server name's line, and the
-           DNS part's, which categories.py keeps */
+        /* the web policies by user (2026-11-19): why no one is held, why the DNS part most likely holds no
+           domain member, the cut by server name's line, and the DNS part's, which categories.py keeps */
         if (isset($status['policies']) && is_array($status['policies'])) {
             $status['policies']['problem'] = BlockLists::text($status['policies']['problem'] ?? '');
+            $dns = is_array($status['policies']['dns'] ?? null) ? $status['policies']['dns'] : [];
+            $status['policies']['dns'] = ['problem' => BlockLists::text($dns['problem'] ?? '')];
             $sni = is_array($status['policies']['sni'] ?? null) ? $status['policies']['sni'] : [];
             $status['policies']['sni'] = [
                 'problem' => BlockLists::text($sni['problem'] ?? ''),

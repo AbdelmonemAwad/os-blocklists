@@ -339,6 +339,30 @@ def policies_tests(tmp):
     check(wan['sni']['problem'] is not None and 'after NAT' in wan['sni']['problem']['text'],
           'page: the Intrusion Detection on WAN alone - said where the cut by server name is: %r' % (wan['sni'],))
 
+    # the DNS part and the domain controllers: domain members that ask them reach Unbound from their address,
+    # which User Identity never maps - said where Unbound sends nothing to any domain controller of User Identity
+    dc = '<domain_controllers>192.0.2.250,192.0.2.251</domain_controllers>'
+
+    def dot(server, enabled='1', kind='forward'):
+        return '<dot><enabled>%s</enabled><type>%s</type><domain>example</domain><server>%s</server></dot>' % (enabled, kind, server)
+    for label, args, want in (
+            ('no domain controller named in User Identity', {}, False),
+            ('domain controllers, no Query Forwarding', {'identity': dc}, True),
+            ('the domain forwarded to one of them', {'identity': dc, 'unbound': '<dots>' + dot('192.0.2.251') + '</dots>'}, False),
+            ('forwarded to one of them written as a network of one address', {'identity': dc, 'unbound': '<dots>' + dot('192.0.2.250/32') + '</dots>'}, False),
+            ('forwarded to one of them, the entry switched off', {'identity': dc, 'unbound': '<dots>' + dot('192.0.2.250', '0') + '</dots>'}, True),
+            ('forwarded to another server', {'identity': dc, 'unbound': '<dots>' + dot('198.51.100.53') + '</dots>'}, True),
+            ('Use System Nameservers, a domain controller among them', {'identity': dc, 'unbound': '<forwarding><enabled>1</enabled></forwarding>',
+                                                                       'extra': '<system><dnsserver>192.0.2.250</dnsserver></system>'}, False),
+            ('a domain controller among the system nameservers, Use System Nameservers off', {
+                'identity': dc, 'extra': '<system><dnsserver>192.0.2.250</dnsserver></system>'}, True)):
+        got = policies.dns_problem(root_of(config_text(**args)))
+        check((got is not None and 'domain controllers' in got['text']) == want, 'dns_problem: %s - %r' % (label, got))
+    check(policies.page(root_of(config_text(identity=dc)))['dns']['problem'] is not None
+          and policies.page(root_of(config_text(identity=dc, on='0')))['dns']['problem'] is None
+          and policies.page(root)['dns']['problem'] is None,
+          'page: the DNS part\'s warning while the policies are on, and only where Unbound sends nothing to a domain controller')
+
     # the page: counts, never a user's name or an address
     page = policies.page(root)
     text = json.dumps(page)
@@ -387,6 +411,10 @@ def handler_tests(tmp):
           'DNS: a user of the policy blocked from its category, a name and a name under it')
     check(decide(merged, 'www.casino.example', '192.0.2.11') is False and decide(merged, 'casino.example', '198.51.100.7') is False,
           'DNS: a user no policy holds, and any other client, let through')
+    # the same user's question passed on by the domain controller it asks (192.0.2.250): Unbound sees the
+    # domain controller's address, which no policy holds - why the tab says so (policies.dns_problem())
+    check(decide(merged, 'www.casino.example', '192.0.2.250') is False,
+          'DNS: a held user\'s question forwarded by its domain controller reaches Unbound from the domain controller - not held')
     check(decide(merged, 'casino.example', '2001:db8::10') == v6 and decide(merged, 'casino.example', '2001:db8::11') is False,
           'DNS: the same user by its IPv6 address, by the IPv6 policy; another IPv6 address let through')
     check(decide(merged, 'play.example', '192.0.2.14') == games and decide(merged, 'play.example', '192.0.2.10') is False,

@@ -185,6 +185,9 @@
                     (!web.unbound ? ' · ' + "{{ lang._('Unbound DNS is off') }}" : '');
             }
             $('#bl-pol-dns').text(plain(dns));
+            /* domain members most likely asking their domain controllers, not Unbound: said under By DNS */
+            const poldns = pol.dns || {};
+            $('#bl-pol-dns-problem').text(plain(poldns.problem || '')).toggle(!!(pol.on && poldns.problem));
             const sni = pol.sni || {};
             $('#bl-pol-sni-problem').text(plain(sni.problem || '')).toggle(!!(pol.on && sni.problem));
             $('#bl-pol-sni').text(plain(!pol.on ? "{{ lang._('off') }}" : (sni.message || "{{ lang._('not run yet') }}")));
@@ -675,6 +678,10 @@
         <div style="padding: 0 15px 5px;">
             {{ lang._('By DNS') }}: <span id="bl-pol-dns">-</span>
         </div>
+        <div id="bl-pol-dns-problem" class="alert alert-warning" role="alert" style="display: none; margin: 5px 15px;"></div>
+        <div class="text-muted" style="padding: 0 15px 5px;">
+            {{ lang._('Unbound DNS knows a client by the address its query comes from, so by DNS a policy holds only a client that asks Unbound itself. A domain member that asks its domain controllers, as an Active Directory network usually has it, reaches Unbound through them and is not filtered by DNS: point the DNS of the members at the firewall and, in Unbound DNS: Query Forwarding, forward the domain, the _msdcs zone of its forest and its reverse zones to the domain controllers - or rely on the cut by server name. A client that asks another resolver, or uses DNS over HTTPS, is not filtered by DNS either.') }}
+        </div>
         <div id="bl-pol-sni-problem" class="alert alert-warning" role="alert" style="display: none; margin: 5px 15px;"></div>
         <div style="padding: 0 15px 10px;">
             {{ lang._('By server name') }}: <span id="bl-pol-sni">-</span>
@@ -704,7 +711,7 @@
             </tfoot>
         </table>
         <div class="text-muted" style="padding: 0 15px 15px;">
-            {{ lang._('Addresses now: those User Identity maps to the users of the policy now. Cut by name: the connections cut for it by their server name. By DNS, a mapping reaches Unbound DNS within about six minutes, and a client that asks another resolver, or DNS over HTTPS, is not filtered by it. By server name, the Intrusion Detection must log TLS with the server name - Services: Intrusion Detection: Administration, advanced mode: Enable eve TLS logging, and Eve TLS extended logging, or sni in Eve TLS custom logging - and listen where it sees the own addresses of the users; QUIC and a hidden server name (Encrypted Client Hello) are not read.') }}
+            {{ lang._('Addresses now: those User Identity maps to the users of the policy now. Cut by name: the connections cut for it by their server name. By DNS, a mapping reaches Unbound DNS within about six minutes. By server name, the Intrusion Detection must log TLS with the server name - Services: Intrusion Detection: Administration, advanced mode: Enable eve TLS logging, and Eve TLS extended logging, or sni in Eve TLS custom logging - and listen where it sees the own addresses of the users; QUIC and a hidden server name (Encrypted Client Hello) are not read.') }}
         </div>
     </div>
     <div id="ja4" class="tab-pane">

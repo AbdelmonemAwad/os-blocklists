@@ -111,12 +111,13 @@ const base = {
     categories: {chosen: [], applied: [], unbound: true, names: 0, memory: 0, message: 'no category chosen',
                  users: {addresses: 5, entries: 5, memory: 4100, changed: '2026-11-19 10:00 UTC', pending: false}},
     policies: {on: true, switch: true, policies: 2, enabled: 2, identity: {installed: true, enabled: true, groups: 2, users: 1},
-               problem: '', addresses: 5, left_out: {}, sni: {problem: '', message: '5 addresses held by the policies now; 3 connections cut now, 3 in all'}}
+               problem: '', addresses: 5, left_out: {}, dns: {problem: ''},
+               sni: {problem: '', message: '5 addresses held by the policies now; 3 connections cut now, 3 in all'}}
 };
 const copy = v => JSON.parse(JSON.stringify(v));
 R.status(copy(base));
 out.on = {held: line('bl-pol-held'), dns: line('bl-pol-dns'), sni: line('bl-pol-sni'), identity: line('bl-pol-identity'),
-          problem: line('bl-pol-problem'), sniProblem: line('bl-pol-sni-problem')};
+          problem: line('bl-pol-problem'), sniProblem: line('bl-pol-sni-problem'), dnsProblem: line('bl-pol-dns-problem')};
 let s = copy(base);
 s.policies.on = false;
 R.status(s);
@@ -129,10 +130,15 @@ out.missing = {identity: line('bl-pol-identity'), problem: line('bl-pol-problem'
 s = copy(base);
 s.policies.problem = 'User Identity is off: no policy holds anyone';
 s.policies.sni.problem = 'the TLS log of the Intrusion Detection has no server name';
+s.policies.dns.problem = 'no Query Forwarding of Unbound DNS goes to the domain controllers of User Identity';
 s.categories.users.pending = true;
 s.categories.unbound = false;
 R.status(s);
-out.problems = {problem: line('bl-pol-problem'), sniProblem: line('bl-pol-sni-problem'), dns: line('bl-pol-dns')};
+out.problems = {problem: line('bl-pol-problem'), sniProblem: line('bl-pol-sni-problem'), dns: line('bl-pol-dns'),
+                dnsProblem: line('bl-pol-dns-problem')};
+s.policies.on = false;
+R.status(s);
+out.problemsOff = {dnsProblem: line('bl-pol-dns-problem')};
 s = copy(base);
 delete s.policies;
 R.status(s);
@@ -200,6 +206,11 @@ def texts():
         check('with all that reaches the firewall from it' in text and 'Never map of User Identity' in text
               and 'names for sure' not in text,
               'texts (%s): an address held with all behind it, and Never map named - not "for sure"' % where)
+        # by DNS, only a client that asks Unbound itself: a domain member asking its domain controllers is not
+        check('asks Unbound itself' in text and 'asks its domain controllers' in text,
+              'texts (%s): by DNS, only a client asking Unbound itself - a domain member asking its domain controllers not' % where)
+    check('Query Forwarding' in volt and '_msdcs' in volt, 'texts (tab): what to do - the members\' DNS at the firewall, '
+          'the domain and its zones forwarded to the domain controllers')
 
 
 def main():
@@ -225,7 +236,7 @@ def main():
     check(on['dns']['text'] == '5 addresses given to Unbound DNS, last changed 2026-11-19 10:00 UTC · 5 entries, under 1 MiB '
                                'in Unbound, an estimate', 'Web policies: by DNS - %r' % (on['dns'],))
     check(on['sni']['text'] == '5 addresses held by the policies now; 3 connections cut now, 3 in all', 'Web policies: by server name - %r' % (on['sni'],))
-    check(not on['identity']['shown'] and not on['problem']['shown'] and not on['sniProblem']['shown'],
+    check(not on['identity']['shown'] and not on['problem']['shown'] and not on['sniProblem']['shown'] and not on['dnsProblem']['shown'],
           'Web policies: nothing amiss - no warning shown')
     check(out['off'] == {'held': {'text': 'off', 'shown': True}, 'dns': {'text': 'off', 'shown': True}, 'sni': {'text': 'off', 'shown': True}},
           'Web policies: off - each line says so: %r' % (out['off'],))
@@ -237,6 +248,10 @@ def main():
           and 'the rebuild of the Unbound blocklist is owed to the next run' in problems['dns']['text']
           and problems['dns']['text'].endswith('Unbound DNS is off'),
           'Web policies: why no one is held, what the TLS log lacks, a rebuild owed, Unbound off - each said: %r' % (problems,))
+    check(problems['dnsProblem'] == {'text': 'no Query Forwarding of Unbound DNS goes to the domain controllers of User Identity',
+                                     'shown': True} and not out['problemsOff']['dnsProblem']['shown'],
+          'Web policies: domain members most likely asking their domain controllers - said under By DNS while on, '
+          'not while off: %r %r' % (problems['dnsProblem'], out['problemsOff']))
     check(not out['none']['identity']['shown'] and out['none']['held']['text'] == 'off',
           'Web policies: a status without them (an older status script) - drawn as off, no warning')
     grid = out['grid']

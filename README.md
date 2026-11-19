@@ -331,7 +331,15 @@ Block lists in one place: addresses, DNS names, UT1's web categories - for every
     Unbound's own minute - and leaves it the same way. The policies answer as the one for every client:
     `0.0.0.0`, NOERROR. Every one carries the stamp of the rebuild, and a rebuild counts as done only when
     all of them carry this one; their ids share the first four parts of the one for every client's,
-    `f188da6c-137b-41dd-b504-`.
+    `f188da6c-137b-41dd-b504-`. Unbound knows a client by the address its query comes from, so by DNS a
+    policy holds only a client that asks Unbound itself. Domain members usually ask their domain
+    controllers, which ask the firewall for the rest: Unbound then sees a domain controller's address,
+    which User Identity never maps, and no policy holds those members by DNS - the cut by server name
+    still does. To have them filtered by DNS too, point their DNS at the firewall (DHCP's DNS server, or
+    their own setting) and forward the domain, the `_msdcs` zone of its forest and its reverse zones to
+    the domain controllers in Unbound DNS: Query Forwarding. The tab says so under By DNS, and warns where
+    User Identity names domain controllers and no entry of Query Forwarding - nor Use System Nameservers -
+    goes to any of them.
   - *By server name.* `sni_cut.py` reads the Intrusion Detection's TLS log, `eve.json`, every two seconds
     through the minute: Suricata writes a `tls` line for each TLS connection it sees, with the name the
     client asked for (SNI) where its TLS log carries it - in Services: Intrusion Detection:
@@ -498,6 +506,11 @@ hardware`). Without os-xgs-npu nothing changes.
   shared is held by no policy. A mapping holds until User Identity ends it (its lifetime, the MAC check,
   Forget all): an address handed on to another device meanwhile is still the user's, here as in User
   Identity's own tables.
+- **by DNS, a web policy holds only a client that asks Unbound itself** - Unbound sees the address a query
+  comes from. In an Active Directory network the members usually ask their domain controllers, and
+  Unbound sees those, never the user: such members are filtered by server name alone until their DNS is
+  the firewall, with the domain's zones forwarded to the domain controllers (above). A client that asks
+  another resolver, or uses DNS over HTTPS, is not filtered by DNS either.
 - **web policies by DNS take about six minutes** - `categories.py` gives Unbound the users' addresses
   at its run, every five minutes, and Unbound reads its blocklist within a minute; a user who has just
   logged on is filtered by server name within seconds, by DNS within minutes, and an address that has
@@ -803,10 +816,13 @@ reason said, the grid's endpoints and formatters, the Web categories tab's mark 
 Each part was broken in a copy of the tree and a test failed for each (36 mutations).
 
 To be run on a firewall before this is merged: User Identity's own map from a domain controller's logons,
-the two users on two devices - by DNS, `dig` from each, and by server name, a browser on each, with the
-Intrusion Detection's extended TLS log on - Unbound's memory with a large category for users on IPv4 and on
-IPv6, the time from a logon to the DNS block, the cut in hardware on the coprocessor, the page and its
-dialog in both languages, and a removal with policies applied.
+the two users on two devices - by DNS, each device asking with its own resolver (`nslookup` with no server,
+and the browser), which resolver answered recorded: the domain controllers first, as a domain has it, then
+the firewall with the domain forwarded to them - and by server name, a browser on each, with the
+Intrusion Detection on the users' interface and logging the server name, and once on WAN alone, its
+default - Unbound's memory with a large category for users on IPv4 and on IPv6, a listed name's query
+time with the lab's users held, the time from a logon to the DNS block, the cut in hardware on the
+coprocessor, the page and its dialog in both languages, and a removal with policies applied.
 
 ## Installation
 
