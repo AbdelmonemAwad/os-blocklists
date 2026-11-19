@@ -3,8 +3,9 @@
  # Copyright (c) 2026 Abdelmonem Awad <eg2@live.com>
  #
  # Firewall: Block Lists (XGS: Block Lists when os-xgs-npu is installed) - the address lists, the
- # countries, the DNS lists, UT1's web categories, the JA4 fingerprints and what the IPS drops in one
- # place, with what each blocked and cut, and a lookup of where a name or an address is held.
+ # countries, the DNS lists, UT1's web categories and the web policies by user, the JA4 fingerprints and
+ # what the IPS drops in one place, with what each blocked and cut, and a lookup of where a name or an
+ # address is held.
  #}
 
 <style>
@@ -28,7 +29,7 @@
     @media (min-width: 768px) {
         #grid-lists .tabulator-tableholder, #grid-dns .tabulator-tableholder,
         #grid-seen .tabulator-tableholder, #grid-categories .tabulator-tableholder,
-        #grid-ids .tabulator-tableholder { overflow-x: hidden; }
+        #grid-ids .tabulator-tableholder, #grid-policies .tabulator-tableholder { overflow-x: hidden; }
     }
 </style>
 
@@ -162,6 +163,31 @@
             const ids = data.ids || {};
             $('#bl-ids-problem').text(plain(ids.problem || '')).toggle(!!(ids.on && ids.problem));
             $('#bl-ids-line').text(plain(ids.error || ids.message || "{{ lang._('not run yet') }}"));
+
+            /* the Web policies tab (2026-11-20): User Identity there or not, why no one is held, how many
+               are now, what the last run of the categories gave Unbound for them, and the cut by server
+               name - counts only, never a user's name or address */
+            const pol = data.policies || {};
+            const ident = pol.identity || {};
+            const theirs = web.users || {};
+            $('#bl-pol-identity').toggle(!!data.policies && !pol.error && !ident.installed);
+            $('#bl-pol-problem').text(plain(pol.error || pol.problem || ''))
+                .toggle(!!(pol.error || (pol.on && pol.problem && ident.installed)));
+            $('#bl-pol-held').text(plain(!pol.on ? "{{ lang._('off') }}" :
+                count(pol.addresses) + ' ' + "{{ lang._('addresses of their users, as User Identity maps them now') }}"));
+            let dns = "{{ lang._('off') }}";
+            if (pol.on) {
+                dns = count(theirs.addresses) + ' ' + "{{ lang._('addresses given to Unbound DNS') }}" +
+                    (theirs.changed ? ', ' + "{{ lang._('last changed %s') }}".replace('%s', theirs.changed) : '') +
+                    (theirs.entries ? ' · ' + count(theirs.entries) + ' ' + "{{ lang._('entries') }}" + ', ' + size(theirs.memory) +
+                        ' ' + "{{ lang._('in Unbound, an estimate') }}" : '') +
+                    (theirs.pending ? ' · ' + "{{ lang._('the rebuild of the Unbound blocklist is owed to the next run') }}" : '') +
+                    (!web.unbound ? ' · ' + "{{ lang._('Unbound DNS is off') }}" : '');
+            }
+            $('#bl-pol-dns').text(plain(dns));
+            const sni = pol.sni || {};
+            $('#bl-pol-sni-problem').text(plain(sni.problem || '')).toggle(!!(pol.on && sni.problem));
+            $('#bl-pol-sni').text(plain(!pol.on ? "{{ lang._('off') }}" : (sni.message || "{{ lang._('not run yet') }}")));
         }
 
         function refresh() {
@@ -202,7 +228,8 @@
                 formatters: {
                     category: function (column, row) {
                         const mark = row.refused ? '<i class="fa fa-fw fa-ban"></i> ' :
-                            (row.chosen ? '<i class="fa fa-fw fa-check-square-o"></i> ' : '<i class="fa fa-fw fa-square-o"></i> ');
+                            (row.chosen ? '<i class="fa fa-fw fa-check-square-o"></i> ' :
+                                (row.policy ? '<i class="fa fa-fw fa-users"></i> ' : '<i class="fa fa-fw fa-square-o"></i> '));
                         return '<span class="' + (row.refused ? 'text-muted' : '') + '">' + mark + '<b>' + row.name +
                             '</b> <code>' + row.id + '</code></span>' +
                             (row.description ? '<div class="text-muted small">' + row.description + '</div>' : '');
@@ -222,11 +249,40 @@
                         if (row.refused) {
                             return '<div class="text-muted" style="white-space: normal;">' + "{{ lang._('cannot be chosen') }}" + ': ' + row.refused + '</div>';
                         }
+                        if (!row.chosen && row.policy) {
+                            /* named by a web policy by user only: fetched for its users, blocked for no other client */
+                            return '<div style="white-space: normal;">' + "{{ lang._('for the web policies by user') }}" +
+                                (row.state ? ': ' + row.state : '') + '</div>';
+                        }
                         if (!row.chosen) {
                             return '<span class="text-muted">' + "{{ lang._('not chosen') }}" + '</span>';
                         }
                         return '<div style="white-space: normal;">' + (row.applied ? "{{ lang._('applied') }}" : "{{ lang._('not applied') }}") +
                             (row.state ? ': ' + row.state : '') + '</div>';
+                    }
+                }
+            }
+        });
+
+        /* The web policies by user (2026-11-20): each policy - its groups and users of User Identity and
+           its categories, by their labels, and the addresses it holds now and the connections cut for it -
+           edited in its dialog, as OPNsense's own lists of policies are. The API gives a list field both
+           its value and its labels (%name); the labels are shown. */
+        $('#grid-policies').UIBootgrid({
+            search: '/api/blocklists/settings/search_policy',
+            get: '/api/blocklists/settings/get_policy/',
+            set: '/api/blocklists/settings/set_policy/',
+            add: '/api/blocklists/settings/add_policy/',
+            del: '/api/blocklists/settings/del_policy/',
+            toggle: '/api/blocklists/settings/toggle_policy/',
+            options: {
+                formatters: {
+                    wrap: function (column, row) {
+                        const value = row['%' + column.id] !== undefined ? row['%' + column.id] : row[column.id];
+                        return '<div style="white-space: normal;">' + (value || '-') + '</div>';
+                    },
+                    number: function (column, row) {
+                        return count(row[column.id]);
                     }
                 }
             }
@@ -322,6 +378,8 @@
                 $('#grid-dns').bootgrid('reload');
             } else if (tab === '#categories') {
                 $('#grid-categories').bootgrid('reload');
+            } else if (tab === '#policies') {
+                $('#grid-policies').bootgrid('reload');
             } else if (tab === '#ids') {
                 $('#grid-ids').bootgrid('reload');
             } else if (tab === '#ja4' && seen_open) {
@@ -329,7 +387,8 @@
             }
         });
 
-        mapDataToFormUI({'frm_general': '/api/blocklists/settings/get', 'frm_categories': '/api/blocklists/settings/get'}).done(function () {
+        mapDataToFormUI({'frm_general': '/api/blocklists/settings/get', 'frm_categories': '/api/blocklists/settings/get',
+                         'frm_policies': '/api/blocklists/settings/get'}).done(function () {
             $('.selectpicker').selectpicker('refresh');
         });
 
@@ -395,6 +454,34 @@
             }, false, done);
         });
 
+        /* The Web policies tab's Apply: its switch saved, then the page's whole Apply - which gives Unbound the
+           policies with the categories (categories.py --apply) and reads the TLS log once for the cut by
+           server name, both in the background. The policies themselves are saved by their dialog. */
+        $('#applyPoliciesAct').click(function () {
+            const $button = $(this).prop('disabled', true);
+            const $progress = $('#frm_policies_progress').addClass('fa fa-spinner fa-pulse');
+            const done = function () {
+                $progress.removeClass('fa fa-spinner fa-pulse');
+                $button.prop('disabled', false);
+            };
+            saveFormToEndpoint('/api/blocklists/settings/set', 'frm_policies', function () {
+                ajaxCall('/api/blocklists/service/apply', {}, function (data) {
+                    done();
+                    const ok = data && data.status === 'ok';
+                    $('#bl-pol-result').attr('class', ok ? 'text-muted' : 'alert alert-danger').text(plain(ok ?
+                        "{{ lang._('Saved. The policies reach Unbound DNS in the background, within a minute or two; the cut by server name takes them within seconds.') }}" :
+                        (data && data.errors ? data.errors.join(' · ') : "{{ lang._('The settings could not be applied.') }}"))).show();
+                    const again = function () {
+                        refresh();
+                        $('#grid-policies').bootgrid('reload');
+                    };
+                    again();
+                    setTimeout(again, 15000);
+                    setTimeout(again, 60000);
+                });
+            }, false, done);
+        });
+
         /* The Lookup tab: a name or an address, and every place of the block lists that holds it */
         function lookup_show(data) {
             const $out = $('#bl-lookup-result').empty();
@@ -417,16 +504,23 @@
             } else {
                 $.each(cats.held || [], function (i, c) {
                     $list.append($('<li/>').text(plain("{{ lang._('Web category') }}" + ' ' + c.name + ' (' + c.id + ')' +
+                        (c.policy ? ' - ' + "{{ lang._('for the web policies by user') }}" : '') +
                         (c.entry !== data.query ? "{{ lang._(', as a name under %s') }}".replace('%s', c.entry) : '') +
                         (c.exception ? ' - ' + "{{ lang._('let through by the exception') }}" + ' ' + c.exception : ''))));
                 });
-                /* the policy of the web categories with its entry; a policy of the owner's by its description only */
+                /* the policy of the web categories with its entry; those of the web policies by user once, never
+                   their addresses; a policy of the owner's by its description only */
+                const shown = {};
                 $.each(unbound.held || [], function (i, u) {
-                    $list.append($('<li/>').text(plain("{{ lang._('Unbound DNS blocklist') }}" + ': ' + (u.mine ?
-                        "{{ lang._('the policy of the web categories') }}" +
+                    const line = plain("{{ lang._('Unbound DNS blocklist') }}" + ': ' + (u.mine ?
+                        (u.users ? "{{ lang._('the web policies by user') }}" : "{{ lang._('the policy of the web categories') }}") +
                             (u.entry !== data.query ? "{{ lang._(', as a name under %s') }}".replace('%s', u.entry) : '') +
                             (u.passes ? ' - ' + "{{ lang._('let through by an exception') }}" : '') :
-                        "{{ lang._('a policy of Unbound DNS: Blocklists') }}" + (u.description ? ' "' + u.description + '"' : '')))));
+                        "{{ lang._('a policy of Unbound DNS: Blocklists') }}" + (u.description ? ' "' + u.description + '"' : '')));
+                    if (!shown[line]) {
+                        shown[line] = true;
+                        $list.append($('<li/>').text(line));
+                    }
                 });
                 errors.push.apply(errors, (cats.errors || []).concat(unbound.errors || []));
             }
@@ -472,6 +566,7 @@
     <li class="active"><a data-toggle="tab" href="#lists">{{ lang._('Lists') }}</a></li>
     <li><a data-toggle="tab" href="#dns">{{ lang._('DNS') }}</a></li>
     <li><a data-toggle="tab" href="#categories">{{ lang._('Web categories') }}</a></li>
+    <li><a data-toggle="tab" href="#policies">{{ lang._('Web policies') }}</a></li>
     <li><a data-toggle="tab" href="#ja4">{{ lang._('JA4') }}</a></li>
     <li><a data-toggle="tab" href="#ids">{{ lang._('IPS drops') }}</a></li>
     <li><a data-toggle="tab" href="#lookup">{{ lang._('Lookup') }}</a></li>
@@ -563,6 +658,55 @@
             {{ lang._('Names: those of the copy fetched, or, marked ~, the count of the catalogue. Memory: what they would take in Unbound, an estimate at about 820 bytes a name, as measured on a firewall, and more for a moment while Unbound reloads them. Made as: allow list marks a category UT1 made to let names through; chosen here, it is blocked like the others. UT1 asks that its categories be chosen, not all blocked at once.') }}
         </div>
     </div>
+    <div id="policies" class="tab-pane">
+        <div id="bl-pol-identity" class="alert alert-warning" role="alert" style="display: none; margin: 15px 15px 0;">
+            {{ lang._('User Identity (os-useridentity) is not installed: a policy is for its groups and users, so none can be chosen, and no policy holds anyone.') }}
+        </div>
+        <div id="bl-pol-problem" class="alert alert-warning" role="alert" style="display: none; margin: 15px 15px 0;"></div>
+        <div class="text-muted" style="padding: 10px 15px 0;">
+            {{ lang._('Each policy blocks its groups and users of User Identity from its web categories: by DNS, at the addresses User Identity maps to them now, and by cutting their TLS connections to a name of those categories, read from the TLS log of the Intrusion Detection. Only an address User Identity names for sure is held - one user on it, through a group or a user switched on there - and never the firewall itself. The exceptions of the Web categories tab apply here too.') }}
+            <a href="/ui/useridentity">{{ lang._('Open User Identity') }}</a>
+        </div>
+        {{ partial("layout_partials/base_form", ['fields': policiesForm, 'id': 'frm_policies', 'apply_btn_id': 'applyPoliciesAct']) }}
+        <div style="padding: 0 15px 10px;"><div id="bl-pol-result" style="display: none;"></div></div>
+        <div style="padding: 0 15px 5px;">
+            {{ lang._('Held now') }}: <span id="bl-pol-held">-</span>
+        </div>
+        <div style="padding: 0 15px 5px;">
+            {{ lang._('By DNS') }}: <span id="bl-pol-dns">-</span>
+        </div>
+        <div id="bl-pol-sni-problem" class="alert alert-warning" role="alert" style="display: none; margin: 5px 15px;"></div>
+        <div style="padding: 0 15px 10px;">
+            {{ lang._('By server name') }}: <span id="bl-pol-sni">-</span>
+        </div>
+        <table id="grid-policies" class="table table-condensed table-hover table-striped table-responsive" data-editDialog="DialogPolicy">
+            <thead>
+                <tr>
+                    <th data-column-id="uuid" data-type="string" data-identifier="true" data-visible="false">{{ lang._('ID') }}</th>
+                    <th data-column-id="enabled" data-width="6em" data-type="boolean" data-formatter="rowtoggle">{{ lang._('Enabled') }}</th>
+                    <th data-column-id="description" data-type="string">{{ lang._('Description') }}</th>
+                    <th data-column-id="users" data-formatter="wrap" data-type="string">{{ lang._('Groups and users') }}</th>
+                    <th data-column-id="categories" data-formatter="wrap" data-type="string">{{ lang._('Web categories') }}</th>
+                    <th data-column-id="addresses" data-formatter="number" data-type="numeric" data-sortable="false" data-width="9em">{{ lang._('Addresses now') }}</th>
+                    <th data-column-id="cut" data-formatter="number" data-type="numeric" data-sortable="false" data-width="9em">{{ lang._('Cut by name') }}</th>
+                    <th data-column-id="commands" data-formatter="commands" data-sortable="false" data-width="7em">{{ lang._('Commands') }}</th>
+                </tr>
+            </thead>
+            <tbody></tbody>
+            <tfoot>
+                <tr>
+                    <td></td>
+                    <td>
+                        <button data-action="add" type="button" class="btn btn-xs btn-primary"><span class="fa fa-fw fa-plus"></span></button>
+                        <button data-action="deleteSelected" type="button" class="btn btn-xs btn-default"><span class="fa fa-fw fa-trash-o"></span></button>
+                    </td>
+                </tr>
+            </tfoot>
+        </table>
+        <div class="text-muted" style="padding: 0 15px 15px;">
+            {{ lang._('Addresses now: those User Identity maps to the users of the policy now. Cut by name: the connections cut for it by their server name. By DNS, a mapping reaches Unbound DNS within about six minutes, and a client that asks another resolver, or DNS over HTTPS, is not filtered by it. By server name, the Intrusion Detection must log TLS with the server name - Services: Intrusion Detection: Administration, advanced mode: Enable eve TLS logging, and Eve TLS extended logging, or sni in Eve TLS custom logging - and listen where it sees the own addresses of the users; QUIC and a hidden server name (Encrypted Client Hello) are not read.') }}
+        </div>
+    </div>
     <div id="ja4" class="tab-pane">
         <div id="bl-ja4-problem" class="alert alert-warning" role="alert" style="display: none; margin: 15px;"></div>
         <div style="padding: 15px 15px 0;">
@@ -631,5 +775,7 @@
         <div style="padding: 0 15px 15px;"><div id="bl-result" style="display: none;"></div></div>
     </div>
 </div>
+
+{{ partial("layout_partials/base_dialog", ['fields': formDialogPolicy, 'id': 'DialogPolicy', 'label': lang._('Edit a web policy')]) }}
 
 {{ partial("OPNsense/BlockLists/credit") }}
