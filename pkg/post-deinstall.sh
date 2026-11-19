@@ -71,11 +71,12 @@ foreach (iterator_to_array($model->aliases->alias->iterateItems()) as $uuid => $
 # one running now may have read the handler before it went, and would write the policy back as it ends.
 # So each try first waits for a running one to end - lockf on its lock file, up to 15 minutes, -k so the
 # file is left as it is - and dnsbl.json is read again only then. Five rebuilds at the most; where it
-# still holds the policy after them, this says so.
+# still holds the policy after them, this says so. Every policy of the plugin's - the one for every client
+# and those of the web policies by user (2026-11-20) - has an id that begins f188da6c-137b-41dd-b504-.
 tries=0
 while [ -f /usr/local/sbin/configctl ]; do
 	[ -x /usr/bin/lockf ] && /usr/bin/lockf -k -t 900 /tmp/unbound-download_blocklists.tmp true > /dev/null 2>&1
-	grep -qF f188da6c-137b-41dd-b504-fe5d96a73483 /var/unbound/data/dnsbl.json 2> /dev/null || break
+	grep -qF '"f188da6c-137b-41dd-b504-' /var/unbound/data/dnsbl.json 2> /dev/null || break
 	if [ "${tries}" -ge 5 ]; then
 		echo "Block Lists: Unbound's blocklist still holds the web categories' policy; Apply in Services: Unbound DNS: Blocklists takes it out"
 		break
