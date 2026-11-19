@@ -292,12 +292,14 @@ def infrastructure(root):
     """What the firewall depends on, as ids_list.py's guard reads it, as a cut.Matcher: its gateways and
     their monitors, its DNS servers (System's and resolv.conf's), Unbound's forwarding servers and its VPN
     peers given by address (config.xml), and its dynamic gateways (/tmp, as OPNsense keeps them). Each may
-    stand for many clients - a router, a DNS forwarder - so no policy holds one, whoever logs on at it."""
+    stand for many clients - a router, a DNS forwarder - so no policy holds one, whoever logs on at it.
+    Single addresses only: a network there - a VPN connection's remote addresses written 0.0.0.0/0 for
+    any peer - is no one host, and would leave every address out."""
     import ids_list                     # here: it imports categories, as this module does
     found = ids_list.from_config(root)['depends'] if root is not None else []
     found = found + ids_list.read_files(ids_list.ROUTERS[0], ids_list.networks_in) \
         + ids_list.read_files(ids_list.ROUTERS[1], ids_list.networks_in) + ids_list.read_files(ids_list.RESOLV, ids_list.nameservers)
-    return cut.Matcher(sorted(set(found)))
+    return cut.Matcher(sorted({one_address(n) for n in found} - {None}))
 
 
 def unbound_users(resolved, entries, general, present):

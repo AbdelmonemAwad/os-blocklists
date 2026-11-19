@@ -285,12 +285,15 @@ def policies_tests(tmp):
     # (frank's), a forwarding server of Unbound (alice's IPv6 address)
     write(os.path.join(os.path.dirname(ids_list.ROUTERS[0]), 'igb0_router'), '192.0.2.16\n')
     write(ids_list.RESOLV, 'search example\nnameserver 127.0.0.1\nnameserver 192.0.2.30\n')
-    deps = root_of(config_text(extra='<gateways><gateway_item><gateway>192.0.2.14</gateway></gateway_item></gateways>',
+    # - a VPN connection's remote addresses written as any (0.0.0.0/0, ::/0) are no one host: not taken
+    deps = root_of(config_text(extra='<gateways><gateway_item><gateway>192.0.2.14</gateway></gateway_item></gateways>'
+                                     '<Swanctl><Connections><Connection><remote_addrs>0.0.0.0/0,::/0</remote_addrs>'
+                                     '</Connection></Connections></Swanctl>',
                                unbound='<dots><dot><type>forward</type><domain>example</domain><server>2001:db8::10</server></dot></dots>'))
     got, why = policies.now_of(policies.read(deps), deps, now)
     check(sorted(got['addresses']) == ['192.0.2.10'] and got['left_out'].get('depends') == 4 and why is None,
           'now_of: a gateway, a dynamic gateway, a DNS server and a forwarding server of Unbound - never held, as an '
-          'address that may stand for many clients: %r %r' % (sorted(got['addresses']), got['left_out']))
+          'address that may stand for many clients; a VPN peer of any address not one: %r %r' % (sorted(got['addresses']), got['left_out']))
     os.unlink(os.path.join(os.path.dirname(ids_list.ROUTERS[0]), 'igb0_router'))
     os.unlink(ids_list.RESOLV)
     got, why = policies.now_of(conf, root, now)
