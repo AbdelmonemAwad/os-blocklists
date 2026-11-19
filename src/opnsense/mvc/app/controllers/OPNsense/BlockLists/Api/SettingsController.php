@@ -8,12 +8,56 @@
 namespace OPNsense\BlockLists\Api;
 
 use OPNsense\Base\ApiMutableModelControllerBase;
+use OPNsense\Core\Backend;
 use OPNsense\Core\Config;
 
 class SettingsController extends ApiMutableModelControllerBase
 {
     protected static $internalModelName = 'blocklists';
     protected static $internalModelClass = '\OPNsense\BlockLists\BlockLists';
+
+    /**
+     * The Web policies tab's grid (2026-11-20): each policy as config.xml holds it - its groups and users
+     * and its categories by their labels - and, from policies.py, the addresses it holds now and the
+     * connections its cut by server name cut: counts, never a user's name or address.
+     */
+    public function searchPolicyAction()
+    {
+        $result = $this->searchBase('policies.policy', ['enabled', 'description', 'users', 'categories'], 'description');
+        $live = json_decode((string)(new Backend())->configdRun('blocklists policies'), true);
+        $live = is_array($live) && is_array($live['policies'] ?? null) ? $live['policies'] : [];
+        foreach (($result['rows'] ?? []) as $i => $row) {
+            $now = is_array($live[$row['uuid'] ?? ''] ?? null) ? $live[$row['uuid']] : [];
+            $result['rows'][$i]['addresses'] = isset($now['addresses']) ? (int)$now['addresses'] : null;
+            $result['rows'][$i]['cut'] = isset($now['cut']) ? (int)$now['cut'] : null;
+        }
+        return $result;
+    }
+
+    public function getPolicyAction($uuid = null)
+    {
+        return $this->getBase('policy', 'policies.policy', $uuid);
+    }
+
+    public function addPolicyAction()
+    {
+        return $this->addBase('policy', 'policies.policy');
+    }
+
+    public function setPolicyAction($uuid)
+    {
+        return $this->setBase('policy', 'policies.policy', $uuid);
+    }
+
+    public function delPolicyAction($uuid)
+    {
+        return $this->delBase('policies.policy', $uuid);
+    }
+
+    public function togglePolicyAction($uuid, $enabled = null)
+    {
+        return $this->toggleBase('policies.policy', $uuid, $enabled);
+    }
 
     /**
      * The saved abuse.ch Auth-Key taken out of the configuration - the Settings tab's Remove the key

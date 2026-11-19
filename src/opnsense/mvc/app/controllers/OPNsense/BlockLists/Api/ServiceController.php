@@ -42,6 +42,19 @@ class ServiceController extends ApiControllerBase
             $status['ids']['message'] = BlockLists::text($status['ids']['message'] ?? []);
             $status['ids']['problem'] = BlockLists::text($status['ids']['problem'] ?? '');
         }
+        /* the web policies by user (2026-11-20): why no one is held, the cut by server name's line, and the
+           DNS part's, which categories.py keeps */
+        if (isset($status['policies']) && is_array($status['policies'])) {
+            $status['policies']['problem'] = BlockLists::text($status['policies']['problem'] ?? '');
+            $sni = is_array($status['policies']['sni'] ?? null) ? $status['policies']['sni'] : [];
+            $status['policies']['sni'] = [
+                'problem' => BlockLists::text($sni['problem'] ?? ''),
+                'message' => BlockLists::text($sni['message'] ?? []),
+            ];
+        }
+        if (isset($status['categories']['users']) && is_array($status['categories']['users'])) {
+            $status['categories']['users']['problem'] = BlockLists::text($status['categories']['users']['problem'] ?? '');
+        }
         return $status;
     }
 
@@ -115,6 +128,8 @@ class ServiceController extends ApiControllerBase
                 'refused' => BlockLists::text($row['refused'] ?? ''),
                 'chosen' => !empty($row['chosen']),
                 'applied' => !empty($row['applied']),
+                /* named by a web policy by user and not chosen for every client (2026-11-20) */
+                'policy' => !empty($row['policy']),
                 'state' => BlockLists::text($row['state'] ?? ''),
             ];
         }
@@ -224,8 +239,10 @@ class ServiceController extends ApiControllerBase
      * aliases (which fetches the lists) reloaded the way Firewall: Aliases reloads them, ThreatFox's
      * list fetched in the background (threatfox.py --apply: a download may take minutes, and Apply
      * does not wait for it), the web categories fetched and applied to Unbound in the background too
-     * (categories.py --apply, 2026-11-19), what the IPS drops read once (ids_list.py, the alias it fills
-     * just made or removed), then a first round of cutting
+     * (categories.py --apply, 2026-11-19, which gives Unbound the web policies by user too), what the IPS
+     * drops read once (ids_list.py, the alias it fills just made or removed), the cut by server name of the
+     * web policies by user read once (sni_cut.py, 2026-11-20) in the background, then a first round of
+     * cutting
      */
     public function applyAction()
     {
@@ -243,6 +260,7 @@ class ServiceController extends ApiControllerBase
         $backend->configdRun('blocklists threatfox', true);
         $backend->configdRun('blocklists categories', true);
         $backend->configdRun('blocklists ids', true);
+        $backend->configdRun('blocklists sni', true);
         $result['cut'] = json_decode($backend->configdRun('blocklists cut'), true);
         $result['ja4'] = json_decode($backend->configdRun('blocklists ja4'), true);
         return $result;

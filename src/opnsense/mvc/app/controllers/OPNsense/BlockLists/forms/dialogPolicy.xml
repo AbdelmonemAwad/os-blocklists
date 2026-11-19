@@ -1,0 +1,30 @@
+<!--
+    SPDX-License-Identifier: BSD-2-Clause
+    Copyright (c) 2026 Abdelmonem Awad <eg2@live.com>
+-->
+<form>
+    <field>
+        <id>policy.enabled</id>
+        <label>Enabled</label>
+        <type>checkbox</type>
+        <help>Apply this policy while Web policies by user is on. Off, it holds no one, and its categories are fetched only where another policy or the Web categories tab chooses them.</help>
+    </field>
+    <field>
+        <id>policy.description</id>
+        <label>Description</label>
+        <type>text</type>
+        <help>A name for this policy, such as Staff: no gambling. It names the policy in the system log, beside each connection cut by it.</help>
+    </field>
+    <field>
+        <id>policy.users</id>
+        <label>Groups and users</label>
+        <type>select_multiple</type>
+        <help>The groups and users of User Identity (Firewall: User Identity, or XGS: User Identity) this policy is for: a group holds the users its directory puts in it, a user that user. Their addresses are those User Identity maps to them now. A user in several policies is blocked from the categories of all of them.</help>
+    </field>
+    <field>
+        <id>policy.categories</id>
+        <label>Web categories</label>
+        <type>select_multiple</type>
+        <help>The categories of UT1 these users are blocked from, as the Web categories tab offers them - each with its size. A category chosen here and not on the Web categories tab is fetched for the policies alone; one chosen there too is blocked for every client already, by DNS, and here it adds the cut by server name for these users.</help>
+    </field>
+</form>
