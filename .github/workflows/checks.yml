@@ -102,6 +102,24 @@ jobs:
       - name: The IPS drops' alias made by Apply, and taken out by a removal
         run: php tools/test-ids.php
 
+      # The web policies by user (top-04): who a policy holds, from os-useridentity's map and groups - an
+      # address named for sure, never a shared one, the firewall's or one past its expiry; Unbound given a
+      # policy for each archive and family of their addresses, decided first for them and for no one else;
+      # categories.py fetching their categories and rebuilding only when the addresses change; sni_cut.py
+      # cutting a user's TLS connection by the name it asks for, never a manager's, never the firewall's.
+      - name: The web policies by user block their users by DNS and by server name, and no one else
+        run: python3 tools/test-policies.py
+
+      # Their model, field, migration and controllers: os-useridentity's rows offered by uuid, the policy
+      # endpoints, the grid's counts, the texts translated, the TLS log read once more by Apply.
+      - name: The web policies' field, model and endpoints
+        run: php tools/test-policies.php
+
+      # The page's script under node with a stand-in for jQuery: the Web policies tab's lines and grid,
+      # the Web categories tab's mark of a policy's category, the Lookup tab naming the policies.
+      - name: The page draws the web policies
+        run: python3 tools/test-page.py
+
       # Every file the installer lays down is removed by the uninstaller, and none of OPNsense's with it:
       # the web categories' handler sits in OPNsense's own folder of Unbound handlers.
       - name: The removal takes everything of the plugin's, and nothing of OPNsense's

@@ -1,0 +1,256 @@
+#!/usr/local/bin/python3
+# SPDX-License-Identifier: BSD-2-Clause
+# Copyright (c) 2026 Abdelmonem Awad <eg2@live.com>
+"""The page's script (index.volt), run under node with a stand-in for jQuery and OPNsense's page helpers -
+the Web policies tab (2026-11-20) above all: its lines drawn from a status as status.py and the service
+controller give it (on, off, User Identity not installed, a reason no one is held, the TLS log without the
+server name), its grid's endpoints and formatters (a list field shown by its labels, the counts), the Web
+categories grid's state of a category a policy alone names, and the Lookup tab naming the policies by user
+once, never their addresses. The template's texts are put in as their English msgids. No OPNsense, no
+browser:
+
+    python3 tools/test-page.py
+
+node is needed (GitHub's runners have it); without it this says so and fails.
+"""
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+VOLT = os.path.join(ROOT, 'src', 'opnsense', 'mvc', 'app', 'views', 'OPNsense', 'BlockLists', 'index.volt')
+LANG = re.compile(r"\{\{\s*lang\._\('((?:[^'\\]|\\.)*)'\)\s*\}\}")
+
+# jQuery, OPNsense's page helpers and the DOM, as far as the page's script uses them: elements by id,
+# made from a tag, with their text, class, attributes, shown or hidden, children; what each grid and
+# request was given recorded in R
+HARNESS = r'''
+const R = {grids: {}, requests: [], handlers: {}, timers: 0};
+const registry = {};
+function decode(v) {
+    return String(v).replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#039;/g, "'").replace(/&amp;/g, '&');
+}
+class El {
+    constructor(tag, id) { this.tag = tag; this.id = id || null; this.cls = ''; this.attrs = {}; this.value = '';
+        this.textValue = null; this.children = []; this.shown = true; this.props = {}; this.handlers = {}; }
+    getText() { return (this.textValue || '') + this.children.map(c => c.getText()).join(''); }
+}
+function byId(id) { if (!registry[id]) { registry[id] = new El('div', id); } return registry[id]; }
+function make(html) {
+    const tag = (html.match(/^<(\w+)/) || [])[1] || 'div';
+    const el = new El(tag);
+    const cls = html.match(/class="([^"]*)"/);
+    if (cls) { el.cls = cls[1]; }
+    const id = html.match(/id="([^"]*)"/);
+    if (id) { el.id = id[1]; registry[id[1]] = el; }
+    return el;
+}
+class Q {
+    constructor(els) { this.els = els; }
+    each(fn) { this.els.forEach(fn); return this; }
+    empty() { return this.each(e => { e.children = []; e.textValue = null; }); }
+    append(x) { return this.each(e => { (x instanceof Q ? x.els : [x]).forEach(c => e.children.push(c)); }); }
+    addClass(c) { return this.each(e => { e.cls = (e.cls + ' ' + c).trim(); }); }
+    removeClass() { return this; }
+    attr(name, v) {
+        if (v === undefined) { return this.els.length ? (name === 'class' ? this.els[0].cls : this.els[0].attrs[name]) : undefined; }
+        return this.each(e => { if (name === 'class') { e.cls = v; } else { e.attrs[name] = v; } });
+    }
+    text(v) {
+        if (v === undefined) { return this.els.map(e => e.getText()).join(''); }
+        return this.each(e => { e.textValue = String(v); e.children = []; });
+    }
+    html(v) {
+        if (v === undefined) { return this.els.length ? this.els[0].textValue : ''; }
+        return this.each(e => { e.textValue = decode(v); e.children = []; });
+    }
+    toggle(show) { return this.each(e => { e.shown = show === undefined ? !e.shown : !!show; }); }
+    show() { return this.toggle(true); }
+    hide() { return this.toggle(false); }
+    prop(name, v) { if (v === undefined) { return this.els.length ? this.els[0].props[name] : undefined; }
+        return this.each(e => { e.props[name] = v; }); }
+    val(v) { if (v === undefined) { return this.els.length ? this.els[0].value : ''; } return this.each(e => { e.value = v; }); }
+    click(fn) { return this.on('click', fn); }
+    on(event, a, b) { const fn = b || a; return this.each(e => { e.handlers[event] = fn; R.handlers[(e.id || e.tag) + ':' + event] = fn; }); }
+    tab() { return this; }
+    insertAfter() { return this; }
+    selectpicker() { return this; }
+    bootgrid(what) { return this.each(e => { R.requests.push('reload ' + e.id); }); }
+    UIBootgrid(options) { return this.each(e => { R.grids[e.id] = options; }); }
+}
+function $(x) {
+    if (x instanceof El) { return new Q([x]); }
+    if (x === document) { return {ready: fn => fn()}; }
+    if (typeof x === 'string' && x[0] === '#') { return new Q([byId(x.slice(1))]); }
+    if (typeof x === 'string' && x[0] === '<') { return new Q([make(x)]); }
+    return new Q([]);
+}
+$.each = function (list, fn) { (list || []).forEach((v, i) => fn(i, v)); };
+const document = {getElementById: byId, createTextNode: t => { const e = new El('text'); e.textValue = String(t); return e; }};
+const window = {location: {hash: ''}};
+const history = {pushState() {}};
+function setTimeout() { R.timers++; }
+function ajaxGet(url, data, cb) { R.requests.push('get ' + url); R.status = cb; }
+function ajaxCall(url, data, cb) { R.requests.push('call ' + url + ' ' + JSON.stringify(data)); R.call = cb; }
+function mapDataToFormUI(map) { R.forms = map; return {done: fn => fn()}; }
+function saveFormToEndpoint(url, form, cb) { R.requests.push('save ' + form); cb(); }
+'''
+
+TESTS = r'''
+const out = {};
+function line(id) { return {text: byId(id).getText(), shown: byId(id).shown}; }
+const base = {
+    enabled: true, lists: [], dns: {enabled: true, lists: []}, countries: [], geoip_source: false,
+    ja4: {listed: [], problem: null, last: {}}, cut: {on: true, last: {}}, project: {installed: false},
+    threatfox: {chosen: false, key: false, message: ''}, ids: {on: false},
+    categories: {chosen: [], applied: [], unbound: true, names: 0, memory: 0, message: 'no category chosen',
+                 users: {addresses: 5, entries: 5, memory: 4100, changed: '2026-11-20 10:00 UTC', pending: false}},
+    policies: {on: true, switch: true, policies: 2, enabled: 2, identity: {installed: true, enabled: true, groups: 2, users: 1},
+               problem: '', addresses: 5, left_out: {}, sni: {problem: '', message: '5 addresses held by the policies now; 3 connections cut now, 3 in all'}}
+};
+const copy = v => JSON.parse(JSON.stringify(v));
+R.status(copy(base));
+out.on = {held: line('bl-pol-held'), dns: line('bl-pol-dns'), sni: line('bl-pol-sni'), identity: line('bl-pol-identity'),
+          problem: line('bl-pol-problem'), sniProblem: line('bl-pol-sni-problem')};
+let s = copy(base);
+s.policies.on = false;
+R.status(s);
+out.off = {held: line('bl-pol-held'), dns: line('bl-pol-dns'), sni: line('bl-pol-sni')};
+s = copy(base);
+s.policies.identity.installed = false;
+s.policies.problem = 'User Identity (os-useridentity) is not installed: no policy holds anyone';
+R.status(s);
+out.missing = {identity: line('bl-pol-identity'), problem: line('bl-pol-problem')};
+s = copy(base);
+s.policies.problem = 'User Identity is off: no policy holds anyone';
+s.policies.sni.problem = 'the TLS log of the Intrusion Detection has no server name';
+s.categories.users.pending = true;
+s.categories.unbound = false;
+R.status(s);
+out.problems = {problem: line('bl-pol-problem'), sniProblem: line('bl-pol-sni-problem'), dns: line('bl-pol-dns')};
+s = copy(base);
+delete s.policies;
+R.status(s);
+out.none = {identity: line('bl-pol-identity'), held: line('bl-pol-held')};
+
+const grid = R.grids['grid-policies'];
+out.grid = {search: grid.search, get: grid.get, set: grid.set, add: grid.add, del: grid.del, toggle: grid.toggle,
+            wrap: grid.options.formatters.wrap({id: 'users'}, {users: 'aaa', '%users': 'Staff (a group, uid_staff)'}),
+            wrapRaw: grid.options.formatters.wrap({id: 'description'}, {description: 'Staff'}),
+            wrapEmpty: grid.options.formatters.wrap({id: 'categories'}, {categories: ''}),
+            number: grid.options.formatters.number({id: 'addresses'}, {addresses: 1234}),
+            numberNone: grid.options.formatters.number({id: 'cut'}, {cut: null})};
+const cats = R.grids['grid-categories'].options.formatters;
+out.categories = {policyState: cats.state({id: 'state'}, {policy: true, chosen: false, refused: '', state: '2 names, fetched x'}),
+                  policyMark: cats.category({id: 'name'}, {policy: true, chosen: false, refused: '', name: 'Games', id: 'games', description: ''}),
+                  notChosen: cats.state({id: 'state'}, {policy: false, chosen: false, refused: ''})};
+out.forms = R.forms;
+
+byId('bl-lookup-query').value = 'www.casino.example';
+R.handlers['bl-lookup-form:submit']({preventDefault() {}});
+R.call({query: 'www.casino.example', kind: 'name', found: 4,
+        categories: {held: [{id: 'gambling', name: 'Gambling', entry: 'casino.example', exception: '', policy: true}], errors: []},
+        unbound: {held: [{mine: true, users: true, entry: 'casino.example', wildcard: true, passes: false, description: 'Block Lists: web policies by user, gambling (IPv4)'},
+                         {mine: true, users: true, entry: 'casino.example', wildcard: true, passes: false, description: 'Block Lists: web policies by user, gambling (IPv6)'},
+                         {mine: false, description: 'Office'}], errors: []}});
+out.lookup = byId('bl-lookup-result').children.map(c => c.tag === 'ul' ? c.children.map(li => li.getText()) : c.getText());
+
+R.handlers['applyPoliciesAct:click'].call(byId('applyPoliciesAct'));
+R.call({status: 'ok', changes: []});
+out.apply = {requests: R.requests.filter(r => r.startsWith('save') || r.startsWith('call /api/blocklists/service/apply')),
+             result: line('bl-pol-result'), timers: R.timers};
+console.log(JSON.stringify(out));
+'''
+
+FAILED = []
+CHECKS = [0]
+
+
+def check(ok, what):
+    CHECKS[0] += 1
+    if not ok:
+        FAILED.append(what)
+        print('FAIL ' + what)
+
+
+def script():
+    text = open(VOLT, encoding='utf-8').read()
+    body = text.split('<script>', 1)[1].split('</script>', 1)[0]
+    # a msgid inside the page's double-quoted strings, as Volt writes it there: its English, JS-escaped
+    body = LANG.sub(lambda m: json.dumps(m.group(1).replace("\\'", "'"))[1:-1], body)
+    body = re.sub(r'\{#.*?#\}', '', body, flags=re.S)
+    if '{{' in body or '{%' in body:
+        raise ValueError('a template expression is left in the script')
+    return body
+
+
+def main():
+    node = shutil.which('node')
+    if node is None:
+        print('node is not installed: the page\'s script cannot be run here')
+        return 1
+    tmp = tempfile.mkdtemp(prefix='blocklists-page-')
+    try:
+        path = os.path.join(tmp, 'page.js')
+        with open(path, 'w', encoding='utf-8') as fh:
+            fh.write(HARNESS + script() + TESTS)
+        run = subprocess.run([node, path], capture_output=True, text=True, encoding='utf-8', timeout=60)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    if run.returncode != 0:
+        print('FAIL the page\'s script under node:\n' + run.stderr[-3000:])
+        return 1
+    out = json.loads(run.stdout.strip().splitlines()[-1])
+    on = out['on']
+    check(on['held']['text'] == '5 addresses of their users, as User Identity maps them now',
+          'Web policies: held now - %r' % (on['held'],))
+    check(on['dns']['text'] == '5 addresses given to Unbound DNS, last changed 2026-11-20 10:00 UTC · 5 entries, under 1 MiB '
+                               'in Unbound, an estimate', 'Web policies: by DNS - %r' % (on['dns'],))
+    check(on['sni']['text'] == '5 addresses held by the policies now; 3 connections cut now, 3 in all', 'Web policies: by server name - %r' % (on['sni'],))
+    check(not on['identity']['shown'] and not on['problem']['shown'] and not on['sniProblem']['shown'],
+          'Web policies: nothing amiss - no warning shown')
+    check(out['off'] == {'held': {'text': 'off', 'shown': True}, 'dns': {'text': 'off', 'shown': True}, 'sni': {'text': 'off', 'shown': True}},
+          'Web policies: off - each line says so: %r' % (out['off'],))
+    check(out['missing']['identity']['shown'] and not out['missing']['problem']['shown'],
+          'Web policies: User Identity not installed - its warning, not the same reason twice: %r' % (out['missing'],))
+    problems = out['problems']
+    check(problems['problem'] == {'text': 'User Identity is off: no policy holds anyone', 'shown': True}
+          and problems['sniProblem'] == {'text': 'the TLS log of the Intrusion Detection has no server name', 'shown': True}
+          and 'the rebuild of the Unbound blocklist is owed to the next run' in problems['dns']['text']
+          and problems['dns']['text'].endswith('Unbound DNS is off'),
+          'Web policies: why no one is held, what the TLS log lacks, a rebuild owed, Unbound off - each said: %r' % (problems,))
+    check(not out['none']['identity']['shown'] and out['none']['held']['text'] == 'off',
+          'Web policies: a status without them (an older status script) - drawn as off, no warning')
+    grid = out['grid']
+    check([grid[k] for k in ('search', 'get', 'set', 'add', 'del', 'toggle')] == [
+        '/api/blocklists/settings/search_policy', '/api/blocklists/settings/get_policy/', '/api/blocklists/settings/set_policy/',
+        '/api/blocklists/settings/add_policy/', '/api/blocklists/settings/del_policy/', '/api/blocklists/settings/toggle_policy/'],
+        'grid: the policies\' endpoints: %r' % (grid,))
+    check('Staff (a group, uid_staff)' in grid['wrap'] and 'aaa' not in grid['wrap'] and '>Staff<' in grid['wrapRaw']
+          and '>-<' in grid['wrapEmpty'] and grid['number'] == '1,234' and grid['numberNone'] == '-',
+          'grid: a list field by its labels, a plain one as it is, an empty one -, the counts: %r' % (grid,))
+    cats = out['categories']
+    check('for the web policies by user: 2 names, fetched x' in cats['policyState'] and 'fa-users' in cats['policyMark']
+          and 'not chosen' in cats['notChosen'], 'Web categories: a category a policy alone names, marked and with its state: %r' % (cats,))
+    check(out['forms'] == {'frm_general': '/api/blocklists/settings/get', 'frm_categories': '/api/blocklists/settings/get',
+                           'frm_policies': '/api/blocklists/settings/get'}, 'the switch\'s form filled from the settings')
+    lookup = out['lookup']
+    items = next((x for x in lookup if isinstance(x, list)), [])
+    check(items == ['Web category Gambling (gambling) - for the web policies by user, as a name under casino.example',
+                    'Unbound DNS blocklist: the web policies by user, as a name under casino.example',
+                    'Unbound DNS blocklist: a policy of Unbound DNS: Blocklists "Office"'],
+          'Lookup: the category of a policy, the policies by user once (IPv4 and IPv6 alike), no address: %r' % (items,))
+    check(out['apply']['requests'] == ['save frm_policies', 'call /api/blocklists/service/apply {}'] and out['apply']['result']['shown']
+          and out['apply']['result']['text'].startswith('Saved. The policies reach Unbound DNS'),
+          'Apply of the tab: its form saved, then the page\'s Apply, and said: %r' % (out['apply'],))
+    print('%d of %d checks failed' % (len(FAILED), CHECKS[0]) if FAILED else '%d checks passed' % CHECKS[0])
+    return 1 if FAILED else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
