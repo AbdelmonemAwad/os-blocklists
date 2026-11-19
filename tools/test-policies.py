@@ -75,17 +75,20 @@ ROWS = {
 
 CONFIG = '''<opnsense>
 <system><webgui><protocol>https</protocol><port>443</port></webgui><ssh><port>22</port></ssh></system>
+<interfaces><wan><if>igb0</if><ipaddr>dhcp</ipaddr></wan><lan><if>igb1</if><ipaddr>192.0.2.1</ipaddr><subnet>24</subnet></lan>
+<opt1><if>igb2</if><ipaddr>198.51.100.2</ipaddr><subnet>24</subnet><gateway>WAN2_GW</gateway></opt1></interfaces>
+{extra}
 <OPNsense>
 <BlockLists><general><enabled>{enabled}</enabled><refresh>h2</refresh><categories>{general}</categories>
 <exceptions>{exceptions}</exceptions><policies>{on}</policies></general>
 <policies>{rows}</policies></BlockLists>
-<UserIdentity><general><enabled>{ui}</enabled><lifetime>480</lifetime><log_names>{names}</log_names></general>
+<UserIdentity><general><enabled>{ui}</enabled><lifetime>480</lifetime><log_names>{names}</log_names>{identity}</general>
 <groups><group uuid="''' + G_STAFF + '''"><enabled>1</enabled><name>Staff</name><alias>uid_staff</alias></group>
 <group uuid="''' + G_SALES + '''"><enabled>0</enabled><name>Sales</name><alias>uid_sales</alias></group></groups>
 <users><user uuid="''' + U_GRACE + '''"><enabled>1</enabled><name>Grace</name><alias>uid_grace</alias></user></users>
 </UserIdentity>
-<unboundplus><general><enabled>1</enabled></general></unboundplus>
-<IDS><general><enabled>{ids}</enabled><eveLog><tls><enable>{tls}</enable><extended>{extended}</extended>
+<unboundplus><general><enabled>1</enabled></general>{unbound}</unboundplus>
+<IDS><general><enabled>{ids}</enabled><interfaces>{listen}</interfaces><eveLog><tls><enable>{tls}</enable><extended>{extended}</extended>
 <custom>{custom}</custom></tls></eveLog></general></IDS>
 </OPNsense></opnsense>
 '''
@@ -115,12 +118,16 @@ def write(path, text):
 
 
 def config_text(on='1', enabled='1', ui='1', names='0', general='', exceptions='safe.casino.example',
-                ids='1', tls='1', extended='1', custom='', rows=None):
+                ids='1', tls='1', extended='1', custom='', rows=None, listen='lan', extra='', identity='', unbound=''):
+    """config.xml: the policies, User Identity's rows, Unbound and the Intrusion Detection (listening on
+    LAN unless listen says otherwise); extra, identity and unbound put in as they are, at the top, in User
+    Identity's general and in Unbound's settings."""
     rows = ROWS if rows is None else rows
     body = ''.join('<policy uuid="%s"><enabled>%s</enabled><description>%s</description><users>%s</users>'
                    '<categories>%s</categories></policy>' % (uuid, *row) for uuid, row in rows.items())
     return CONFIG.format(on=on, enabled=enabled, ui=ui, names=names, general=general, exceptions=exceptions,
-                         ids=ids, tls=tls, extended=extended, custom=custom, rows=body)
+                         ids=ids, tls=tls, extended=extended, custom=custom, rows=body, listen=listen, extra=extra,
+                         identity=identity, unbound=unbound)
 
 
 def entry(user, now, first=None, expires=None, others=None):
@@ -269,6 +276,23 @@ def policies_tests(tmp):
     write(policies.GROUPS, json.dumps(GROUPS))
     got, why = policies.now_of(conf, root, now)
     check(sorted(got['addresses']) == sorted(held) and why is None, 'now_of: the groups read again - everyone held, nothing said')
+
+    # what the firewall depends on, each of which may stand for many clients: never held, whoever User
+    # Identity maps to it - a gateway (grace's address), a dynamic gateway (ivan's), resolv.conf's DNS server
+    # (frank's), a forwarding server of Unbound (alice's IPv6 address)
+    write(os.path.join(os.path.dirname(ids_list.ROUTERS[0]), 'igb0_router'), '192.0.2.16\n')
+    write(ids_list.RESOLV, 'search example\nnameserver 127.0.0.1\nnameserver 192.0.2.30\n')
+    deps = root_of(config_text(extra='<gateways><gateway_item><gateway>192.0.2.14</gateway></gateway_item></gateways>',
+                               unbound='<dots><dot><type>forward</type><domain>example</domain><server>2001:db8::10</server></dot></dots>'))
+    got, why = policies.now_of(policies.read(deps), deps, now)
+    check(sorted(got['addresses']) == ['192.0.2.10'] and got['left_out'].get('depends') == 4 and why is None,
+          'now_of: a gateway, a dynamic gateway, a DNS server and a forwarding server of Unbound - never held, as an '
+          'address that may stand for many clients: %r %r' % (sorted(got['addresses']), got['left_out']))
+    os.unlink(os.path.join(os.path.dirname(ids_list.ROUTERS[0]), 'igb0_router'))
+    os.unlink(ids_list.RESOLV)
+    got, why = policies.now_of(conf, root, now)
+    check(sorted(got['addresses']) == sorted(held) and 'depends' not in got['left_out'],
+          'now_of: none of them any more - everyone held again')
 
     # what Unbound is given: an archive each, the addresses each family apart, single addresses
     entries_ = categories.catalogue()
@@ -732,6 +756,18 @@ def sni_tests(tmp):
     write(policies.GROUPS, json.dumps(GROUPS))
     w.who_at = None
 
+    # an address the firewall depends on (frank's, a DNS server of its resolv.conf): never held, never cut
+    write(ids_list.RESOLV, 'nameserver 192.0.2.30\n')
+    killed.clear()
+    t = time.time()
+    log(tls('192.0.2.30', 50005, '203.0.113.80', 443, 'casino.example', t), tls('192.0.2.14', 50003, '203.0.113.81', 443, 'play.example', t))
+    w.own_at = None
+    w.once(now=now + 17.5)
+    check(killed == ['00000000000000b4'] and '192.0.2.30' not in w.resolved['addresses'],
+          'sni: a DNS server of the firewall\'s - an address that may stand for many clients - never held, never cut: %r' % (killed,))
+    os.unlink(ids_list.RESOLV)
+    w.own_at = None
+
     # no one held: the log passed over unread
     write(policies.MAP, json.dumps({'version': 1, 'map': {}}))
     killed.clear()
@@ -825,7 +861,10 @@ def config_tests():
 def main():
     tmp = tempfile.mkdtemp(prefix='blocklists-policies-')
     saved = (ids_list.ifconfig_text, categories.URLOPEN, categories.configctl, categories.core_busy, categories.say,
-             categories.RELOAD_TIMEOUT)
+             categories.RELOAD_TIMEOUT, ids_list.RESOLV, ids_list.ROUTERS)
+    # the firewall's resolv.conf and dynamic gateways: none, unless a test writes them (this machine's not read)
+    ids_list.RESOLV = os.path.join(tmp, 'resolv.conf')
+    ids_list.ROUTERS = (os.path.join(tmp, '*_router'), os.path.join(tmp, '*_routerv6'))
     try:
         for name, test in (('policies', policies_tests), ('handler', handler_tests), ('run', run_tests),
                            ('sni', sni_tests), ('removal', removal_tests)):
@@ -834,7 +873,7 @@ def main():
         config_tests()
     finally:
         (ids_list.ifconfig_text, categories.URLOPEN, categories.configctl, categories.core_busy, categories.say,
-         categories.RELOAD_TIMEOUT) = saved
+         categories.RELOAD_TIMEOUT, ids_list.RESOLV, ids_list.ROUTERS) = saved
         shutil.rmtree(tmp, ignore_errors=True)
     print('%d of %d checks failed' % (len(FAILED), CHECKS[0]) if FAILED else '%d checks passed' % CHECKS[0])
     return 1 if FAILED else 0

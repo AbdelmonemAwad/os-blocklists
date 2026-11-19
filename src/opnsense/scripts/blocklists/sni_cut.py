@@ -16,8 +16,9 @@ extended logging, or sni among Eve TLS custom logging, which overrides extended 
 missing. IDS mode, which only listens, is enough; Suricata must see the users' own addresses - on the
 interface they are on, before NAT - as os-useridentity maps those.
 
-FOR EACH SUCH LINE whose client (src_ip) a policy holds now (policies.resolve(): os-useridentity's map, an
-address named for sure), the name and each name above it are looked for in the UT1 categories the policies
+FOR EACH SUCH LINE whose client (src_ip) a policy holds now (policies.resolve(): an address os-useridentity
+maps to one user now, with all that reaches the firewall from it, never one of the firewall's or one it
+depends on), the name and each name above it are looked for in the UT1 categories the policies
 holding that user block - the files categories.py keeps for them - and where one holds it and no exception
 of the Web categories tab covers it, the connection's pf states are killed by id: those of its two ends,
 made no later than the line (ja4_cut.to_cut(), as for a JA4 fingerprint), each counted for the first
@@ -204,7 +205,7 @@ class Watch:
             self.state['totals'] = {}
         self.config_mtime, self.conf, self.root = None, None, None
         self.who_key, self.who_at, self.own_at = None, None, None
-        self.resolved, self.why, self.own, self.problem = {'addresses': {}}, None, None, None
+        self.resolved, self.why, self.own, self.depends, self.problem = {'addresses': {}}, None, None, None, None
         self.entries, self.names, self.changed = {}, {}, False
 
     def reload(self, now):
@@ -226,6 +227,7 @@ class Watch:
         if self.own_at is None or now - self.own_at >= OWN_EVERY:
             self.own_at = now
             self.own = policies.own_addresses(self.root)
+            self.depends = policies.infrastructure(self.root)       # gateways, DNS servers, VPN peers
             self.who_at = None
         key = []
         for path in (policies.MAP, policies.GROUPS):
@@ -241,7 +243,7 @@ class Watch:
             if self.own is None:
                 self.why = self.why or T('the firewall addresses could not be read: nothing is cut')
             self.resolved = policies.resolve(mine, entries if self.why is None else {}, groups, now,
-                                             self.own if self.own is not None else cut.Matcher([]))
+                                             self.own if self.own is not None else cut.Matcher([]), self.depends)
             # the groups unreadable: the user rows hold their users all the same, and the line says so
             self.why = self.why or note
 

@@ -664,7 +664,7 @@
         </div>
         <div id="bl-pol-problem" class="alert alert-warning" role="alert" style="display: none; margin: 15px 15px 0;"></div>
         <div class="text-muted" style="padding: 10px 15px 0;">
-            {{ lang._('Each policy blocks its groups and users of User Identity from its web categories: by DNS, at the addresses User Identity maps to them now, and by cutting their TLS connections to a name of those categories, read from the TLS log of the Intrusion Detection. Only an address User Identity names for sure is held - one user on it, through a group or a user switched on there - and never the firewall itself. The exceptions of the Web categories tab apply here too.') }}
+            {{ lang._('Each policy blocks its groups and users of User Identity from its web categories: by DNS, at the addresses User Identity maps to them now, and by cutting their TLS connections to a name of those categories, read from the TLS log of the Intrusion Detection. An address User Identity maps to one user is held as that user, with all that reaches the firewall from it - the devices behind a router or NAT inside the network, the clients of a proxy or of a DNS forwarder: put such machines in Never map of User Identity. Never held: an address it marks shared, an address of the firewall itself, and its gateways, DNS servers and VPN peers. The exceptions of the Web categories tab apply here too.') }}
             <a href="/ui/useridentity">{{ lang._('Open User Identity') }}</a>
         </div>
         {{ partial("layout_partials/base_form", ['fields': policiesForm, 'id': 'frm_policies', 'apply_btn_id': 'applyPoliciesAct']) }}

@@ -20,14 +20,24 @@ WHO, from os-useridentity's own files, as it makes its own tables from them (its
 live map, /var/db/os-useridentity/map.json - each address with the user its domain controller last saw
 logging on from it - and what the directory said of each user's groups, groups.json - the group rows
 each user is in, by their names in lower case. A group row of a policy holds the users the directory put
-in that group, a user row that user. Only an address os-useridentity names for sure is held:
+in that group, a user row that user.
+
+AN ADDRESS IS HELD AS ITS USER'S, with everything that reaches the firewall from it: what stands behind
+it - the devices behind a router or NAT inside the network, the clients of a proxy or of a DNS forwarder,
+those of a laptop sharing its connection - is filtered as that user, from one logon of that user's on it
+until os-useridentity ends the mapping. os-useridentity marks an address shared only when a second
+user's logon comes from it, and the devices behind such an address make none; its Never map is where such
+an address belongs. Held, each of these:
 
 - mapped now, its expiry not passed - a mapping os-useridentity has not taken out yet is not one;
 - to one user: an address another user was mapped to within os-useridentity's lifetime too (its
   "shared" mark, a terminal server or a runas) is held by no policy;
 - by a row switched on in os-useridentity, os-useridentity installed and on;
 - never an address of the firewall's own (ifconfig, its virtual IPs, its NAT's external addresses) -
-  os-useridentity maps none, and none is held here either; where they cannot be read, none at all.
+  os-useridentity maps none, and none is held here either; where they cannot be read, none at all;
+- never one the firewall depends on, as ids_list.py's guard reads them (infrastructure()): its gateways
+  and their monitors, its DNS servers and Unbound's forwarding servers, its VPN peers given by address -
+  each may stand for many clients, whoever logs on at its console.
 
 os-useridentity not installed, off, or its map unreadable or of a form not known here: no address is
 held, and the page says why. Nothing here writes; it prints one JSON object and exits 0.
@@ -179,11 +189,12 @@ def problem(conf, error=None):
     return error
 
 
-def resolve(conf, entries, groups, now, own=None):
+def resolve(conf, entries, groups, now, own=None, depends=None):
     """Who each enabled policy holds now: {'addresses': {address: {'user', 'policies' (uuids, in the
     order of config.xml), 'categories' (ids), 'first' (when the address was mapped to this user)}},
     'per_policy': {uuid: addresses}, 'left_out': {why: count}}. own: a collection the firewall's own
-    addresses are `in`, or None where they could not be read - then nothing is held."""
+    addresses are `in`, or None where they could not be read - then nothing is held. depends: one the
+    addresses the firewall depends on are `in` (infrastructure()), never held."""
     out = {'addresses': {}, 'per_policy': {}, 'left_out': {}}
     identity = conf['identity']
     rows = [row for row in conf['rows'] if row['enabled'] and row['users'] and row['categories']]
@@ -218,6 +229,9 @@ def resolve(conf, entries, groups, now, own=None):
         if address in own:
             left('own')
             continue
+        if depends is not None and address in depends:
+            left('depends')         # a gateway, a DNS server or a VPN peer: it may stand for many clients
+            continue
         known = groups.get(user) if isinstance(groups.get(user), dict) else {}
         member = {str(g).strip().lower() for g in (known.get('in') or []) if isinstance(g, str)}
         held, cids = [], []
@@ -247,6 +261,18 @@ def own_addresses(root):
         return None
     addresses, _networks = ids_list.interfaces_of(text)
     return cut.Matcher(sorted(addresses) + (ids_list.from_config(root)['own'] if root is not None else []))
+
+
+def infrastructure(root):
+    """What the firewall depends on, as ids_list.py's guard reads it, as a cut.Matcher: its gateways and
+    their monitors, its DNS servers (System's and resolv.conf's), Unbound's forwarding servers and its VPN
+    peers given by address (config.xml), and its dynamic gateways (/tmp, as OPNsense keeps them). Each may
+    stand for many clients - a router, a DNS forwarder - so no policy holds one, whoever logs on at it."""
+    import ids_list                     # here: it imports categories, as this module does
+    found = ids_list.from_config(root)['depends'] if root is not None else []
+    found = found + ids_list.read_files(ids_list.ROUTERS[0], ids_list.networks_in) \
+        + ids_list.read_files(ids_list.ROUTERS[1], ids_list.networks_in) + ids_list.read_files(ids_list.RESOLV, ids_list.nameservers)
+    return cut.Matcher(sorted(set(found)))
 
 
 def unbound_users(resolved, entries, general, present):
@@ -313,15 +339,17 @@ def config_root(path=None):
 
 def now_of(conf, root, now=None):
     """(resolve()'s answer for now, why or None): os-useridentity's files read, and the firewall's own
-    addresses where a policy may hold anyone. why: why no policy holds anyone - or, its groups unreadable,
-    why no group row does, its user rows holding their users all the same."""
+    addresses and those it depends on where a policy may hold anyone. why: why no policy holds anyone - or,
+    its groups unreadable, why no group row does, its user rows holding their users all the same."""
     now = time.time() if now is None else now
     entries, groups, error, note = identity_files()
     why = problem(conf, error)
-    own = own_addresses(root) if conf['on'] and entries and why is None else cut.Matcher([])
+    may = conf['on'] and entries and why is None
+    own = own_addresses(root) if may else cut.Matcher([])
     if own is None:
         why = T('the firewall addresses could not be read: no policy holds anyone')
-    return resolve(conf, entries if why is None else {}, groups, now, own), why or note
+    depends = infrastructure(root) if may else None
+    return resolve(conf, entries if why is None else {}, groups, now, own, depends), why or note
 
 
 def page(root):

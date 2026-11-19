@@ -103,7 +103,8 @@ jobs:
         run: php tools/test-ids.php
 
       # The web policies by user (top-04): who a policy holds, from os-useridentity's map and groups - an
-      # address named for sure, never a shared one, the firewall's or one past its expiry; Unbound given a
+      # address it maps to one user, never a shared one, the firewall's, one the firewall depends on or one
+      # past its expiry; Unbound given a
       # policy for each archive and family of their addresses, decided first for them and for no one else;
       # categories.py fetching their categories and rebuilding only when the addresses change; sni_cut.py
       # cutting a user's TLS connection by the name it asks for - a user with the web GUI open too - and

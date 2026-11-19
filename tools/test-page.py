@@ -189,6 +189,19 @@ def script():
     return body
 
 
+def texts():
+    """What the Web policies tab and its switch's help tell the owner, read from the template and the form:
+    the limits the lab and the review found, said where he sets the policies up."""
+    volt = ' '.join(m.group(1) for m in LANG.finditer(open(VOLT, encoding='utf-8').read()))
+    form = open(os.path.join(ROOT, 'src', 'opnsense', 'mvc', 'app', 'controllers', 'OPNsense', 'BlockLists', 'forms',
+                             'policies.xml'), encoding='utf-8').read()
+    for where, text in (('tab', volt), ('switch\'s help', form)):
+        # an address is held with whatever stands behind it: a router, a proxy, a DNS forwarder - Never map
+        check('with all that reaches the firewall from it' in text and 'Never map of User Identity' in text
+              and 'names for sure' not in text,
+              'texts (%s): an address held with all behind it, and Never map named - not "for sure"' % where)
+
+
 def main():
     node = shutil.which('node')
     if node is None:
@@ -248,6 +261,7 @@ def main():
     check(out['apply']['requests'] == ['save frm_policies', 'call /api/blocklists/service/apply {}'] and out['apply']['result']['shown']
           and out['apply']['result']['text'].startswith('Saved. The policies reach Unbound DNS'),
           'Apply of the tab: its form saved, then the page\'s Apply, and said: %r' % (out['apply'],))
+    texts()
     print('%d of %d checks failed' % (len(FAILED), CHECKS[0]) if FAILED else '%d checks passed' % CHECKS[0])
     return 1 if FAILED else 0
 

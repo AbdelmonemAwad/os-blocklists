@@ -305,12 +305,20 @@ Block lists in one place: addresses, DNS names, UT1's web categories - for every
     live map, `/var/db/os-useridentity/map.json` (each address with the user its domain controller last
     saw logging on from it), and what its directory said of each user's groups, `groups.json` - read as
     User Identity makes its own tables from them: a group row holds the users the directory put in that
-    group, a user row that user. Only an address User Identity names for sure is held: mapped now, its
-    expiry not passed; to one user - one User Identity marks shared, another user mapped to it within its
-    lifetime (a terminal server, a runas), is held by no policy; through a row switched on there, User
-    Identity installed and on; and never an address of the firewall's own (every interface's, its virtual
-    IPs, its NAT's external addresses - none at all where they cannot be read). Without User Identity, or
-    with it off, no policy holds anyone, and the tab says why. Nothing of User Identity's is changed.
+    group, a user row that user. An address is held as the user User Identity maps to it now, with
+    everything that reaches the firewall from it: the devices behind a router or NAT inside the network,
+    the clients of a proxy or of a DNS forwarder, those of a laptop sharing its connection - all filtered as
+    that user, from one logon of that user's there until User Identity ends the mapping (its lifetime, 8
+    hours by default). User Identity marks an address shared only when a second user's logon comes from
+    it, and the devices behind such an address make none: put routers, proxies, DNS forwarders and other
+    machines that stand for many in User Identity's **Never map**. Held: an address mapped now, its expiry
+    not passed; to one user - one User Identity marks shared, another user mapped to it within its lifetime
+    (a terminal server, a runas), is held by no policy; through a row switched on there, User Identity
+    installed and on. Never held, whoever logs on at it: an address of the firewall's own (every
+    interface's, its virtual IPs, its NAT's external addresses - none at all where they cannot be read),
+    and one it depends on - its gateways and their monitors, its DNS servers and Unbound's forwarding
+    servers, its VPN peers given by address. Without User Identity, or with it off, no policy holds anyone,
+    and the tab says why. Nothing of User Identity's is changed.
   - *By DNS.* `categories.py` (cron, every five minutes; the page's Apply at once) writes, for each
     archive a policy blocks and the categories for every client do not already, the addresses of the
     users it holds, and the handler gives Unbound a policy of its own for each archive and each family of
@@ -475,10 +483,15 @@ hardware`). Without os-xgs-npu nothing changes.
 - **a web policy by user is as sure as User Identity's map** - it holds the addresses User Identity maps
   to its users, and User Identity maps the address its domain controller saw a logon from: a device's
   other address - its IPv6 address where the logon came over IPv4 - is not the user's here, and asks
-  Unbound as any client does; a device behind a router or NAT inside the network, or a terminal server
-  User Identity marks shared, is held by no policy. A mapping holds until User Identity ends it (its
-  lifetime, the MAC check, Forget all): an address handed on to another device meanwhile is still the
-  user's, here as in User Identity's own tables.
+  Unbound as any client does. An address that stands for many is held as the user mapped to it, and all
+  behind it is filtered as that user: one domain logon at the console of a router, a proxy, a DNS
+  forwarder or a laptop sharing its connection inside the network maps it, and the phones, guests and
+  other users behind it make no logon that would mark it shared - so put such machines in User
+  Identity's Never map. The firewall's own addresses and those it depends on (its gateways, DNS servers,
+  Unbound's forwarding servers and VPN peers) are never held; a terminal server User Identity marks
+  shared is held by no policy. A mapping holds until User Identity ends it (its lifetime, the MAC check,
+  Forget all): an address handed on to another device meanwhile is still the user's, here as in User
+  Identity's own tables.
 - **web policies by DNS take about six minutes** - `categories.py` gives Unbound the users' addresses
   at its run, every five minutes, and Unbound reads its blocklist within a minute; a user who has just
   logged on is filtered by server name within seconds, by DNS within minutes, and an address that has
