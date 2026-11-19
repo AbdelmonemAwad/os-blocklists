@@ -93,8 +93,11 @@ CONFIG = '''<opnsense>
 </OPNsense></opnsense>
 '''
 
-# the firewall's interfaces as FreeBSD's ifconfig -a writes them: its LAN, IPv4 and IPv6, and the loopback
-IFCONFIG = '''igb1: flags=1008843<UP,BROADCAST,RUNNING,SIMPLEX,MULTICAST,LOWER_UP> metric 0 mtu 1500
+# the firewall's interfaces as FreeBSD's ifconfig -a writes them: its WAN (the address its outbound NAT
+# gives), its LAN, IPv4 and IPv6, and the loopback
+IFCONFIG = '''igb0: flags=1008843<UP,BROADCAST,RUNNING,SIMPLEX,MULTICAST,LOWER_UP> metric 0 mtu 1500
+\tinet 198.51.100.2 netmask 0xffffff00 broadcast 198.51.100.255
+igb1: flags=1008843<UP,BROADCAST,RUNNING,SIMPLEX,MULTICAST,LOWER_UP> metric 0 mtu 1500
 \tinet 192.0.2.1 netmask 0xffffff00 broadcast 192.0.2.255
 \tinet6 2001:db8::1 prefixlen 64
 lo0: flags=1008049<UP,LOOPBACK,RUNNING,MULTICAST,LOWER_UP> metric 0 mtu 16384
@@ -317,6 +320,24 @@ def policies_tests(tmp):
         got = policies.sni_problem(root_of(config_text(**args)))
         check((got is None) if want is None else (got is not None and want in got['text']),
               'sni_problem: %s - %r' % (label, got))
+
+    # where the Intrusion Detection listens: on interfaces that lead to a gateway alone, it sees the users'
+    # IPv4 connections after NAT, from the firewall's own address - said, OPNsense's default (WAN) first
+    for label, args, want in (
+            ('LAN', {'listen': 'lan'}, False),
+            ('WAN alone, as OPNsense sets it by default', {'listen': 'wan'}, True),
+            ('an interface with a gateway set', {'listen': 'opt1'}, True),
+            ('WAN and a second WAN', {'listen': 'wan,opt1'}, True),
+            ('LAN and WAN', {'listen': 'lan,wan'}, False),
+            ('WAN alone, outbound NAT off', {'listen': 'wan', 'extra': '<nat><outbound><mode>disabled</mode></outbound></nat>'}, False),
+            ('WAN alone, outbound NAT hybrid', {'listen': 'wan', 'extra': '<nat><outbound><mode>hybrid</mode></outbound></nat>'}, True),
+            ('WAN alone, the Intrusion Detection off', {'listen': 'wan', 'ids': '0'}, False),
+            ('an interface name that is no name', {'listen': '../lan'}, False)):
+        got = policies.nat_problem(root_of(config_text(**args)))
+        check((got is not None and 'after NAT' in got['text']) == want, 'nat_problem: %s - %r' % (label, got))
+    wan = policies.page(root_of(config_text(listen='wan')))
+    check(wan['sni']['problem'] is not None and 'after NAT' in wan['sni']['problem']['text'],
+          'page: the Intrusion Detection on WAN alone - said where the cut by server name is: %r' % (wan['sni'],))
 
     # the page: counts, never a user's name or an address
     page = policies.page(root)
@@ -786,6 +807,38 @@ def sni_tests(tmp):
     check(killed == [] and 'could not be read' in sni_cut.english(w2.message({})),
           'sni: the firewall\'s addresses not read - nothing cut, and said')
     ids_list.ifconfig_text = lambda: IFCONFIG
+
+    # the IPv4 TLS lines come from the firewall's own (WAN) address alone - Suricata sees the users after NAT,
+    # though its settings do not show it: the line says so; one line from a client's own address ends that.
+    # Counted from the settings' last change (the lines of clients read above counted before it)
+    config()
+    killed.clear()
+    w3 = sni_cut.Watch()
+    w3.reload(now + 24)
+    w3.at_end()
+
+    def nat_lines():
+        return [tls('198.51.100.2', 61000 + i, '203.0.113.80', 443, 'casino.example', time.time()) for i in range(sni_cut.NAT_LINES)]
+    log(*nat_lines()[:-1])
+    w3.once(now=now + 24)
+    check('after NAT' not in sni_cut.english(w3.message({})), 'sni: fewer IPv4 lines from the firewall\'s own address than NAT_LINES - nothing said yet')
+    log(*nat_lines()[-1:])
+    w3.once(now=now + 25)
+    text = sni_cut.english(w3.message({}))
+    check('sees the users after NAT' in text and killed == [],
+          'sni: IPv4 lines from the firewall\'s own address alone - the line says the users are seen after NAT: %r' % (text,))
+    log(tls('192.0.2.11', 50002, '203.0.113.80', 443, 'casino.example', time.time()))
+    w3.once(now=now + 26)
+    check('after NAT' not in sni_cut.english(w3.message({})), 'sni: a line from a client\'s own address - the users are seen, nothing said')
+    # the settings show it - the Intrusion Detection on WAN alone: said on the tab, not again in the line; and
+    # the reading goes on, IPv6 being seen as it is
+    config(listen='wan')
+    log(*nat_lines(), tls('2001:db8::10', 50004, '2001:db8:5::80', 443, 'bet.example', time.time()))
+    w3.once(now=now + 28)
+    check(killed == ['00000000000000b5'] and 'after NAT' not in sni_cut.english(w3.message({}))
+          and 'after NAT' in policies.english(policies.page(policies.config_root(sni_cut.CONFIG))['sni']['problem']),
+          'sni: the Intrusion Detection on WAN alone - said on the tab once, and alice\'s IPv6 connection cut all the same: %r' % (killed,))
+    config()
 
     # the minute's run and the page's: a JSON answer, the record kept; off: nothing read
     answer = quiet_main('--for', '0')

@@ -61,6 +61,7 @@ GROUPS = os.path.join(IDENTITY_STATE, 'groups.json')    # what its directory sai
 IDENTITY_SCRIPTS = '/usr/local/opnsense/scripts/useridentity'   # where os-useridentity is installed
 SNI_STATUS = '/var/db/os-blocklists/sni/status.json'    # sni_cut.py's record: its cuts, by policy
 LIFETIME = 480          # os-useridentity's default lifetime of a mapping, minutes, where config.xml has none
+UPSTREAM = ('dhcp', 'pppoe', 'pptp', 'l2tp', 'ppp')     # an interface's address (and gateway) given by its upstream
 UUID = re.compile(r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\Z')
 
 
@@ -263,6 +264,17 @@ def own_addresses(root):
     return cut.Matcher(sorted(addresses) + (ids_list.from_config(root)['own'] if root is not None else []))
 
 
+def own_networks():
+    """The networks the firewall's interfaces are on (ifconfig -a), as a cut.Matcher - an address beyond
+    them is reached through a gateway; None where ifconfig cannot be read."""
+    import ids_list                     # here: it imports categories, as this module does
+    text = ids_list.ifconfig_text()
+    if text is None:
+        return None
+    _addresses, networks = ids_list.interfaces_of(text)
+    return cut.Matcher(sorted(networks))
+
+
 def infrastructure(root):
     """What the firewall depends on, as ids_list.py's guard reads it, as a cut.Matcher: its gateways and
     their monitors, its DNS servers (System's and resolv.conf's), Unbound's forwarding servers and its VPN
@@ -322,6 +334,27 @@ def sni_problem(root):
     return None
 
 
+def nat_problem(root):
+    """Why the cut by server name sees no user's IPv4 connection though it reads the TLS log, a T(), or
+    None: the Intrusion Detection listens only on interfaces that lead to a gateway - wan (OPNsense's
+    default for its Interfaces), one with a gateway set, or one whose address and gateway come from upstream
+    (DHCP, PPPoE) - while outbound NAT is not off. There Suricata sees a user's IPv4 connection after NAT,
+    from the firewall's own address, which no policy holds; IPv6, not translated, it still sees as it is,
+    so this is said and the reading goes on."""
+    ids = root.find('OPNsense/IDS/general') if root is not None else None
+    if ids is None or text_of(ids, 'enabled', '0') != '1' or text_of(root, 'nat/outbound/mode') == 'disabled':
+        return None
+    listen = [n for n in re.split(r'[\s,]+', text_of(ids, 'interfaces', 'wan')) if n]
+    for name in listen:
+        node = root.find('interfaces/' + name) if re.match(r'^[A-Za-z0-9_]{1,32}\Z', name) else None
+        if name != 'wan' and not (node is not None and (text_of(node, 'gateway') or text_of(node, 'ipaddr') in UPSTREAM)):
+            return None
+    if not listen:
+        return None
+    # one literal, as above
+    return T("the Intrusion Detection listens only on interfaces that lead to a gateway (its Interfaces, WAN by default): it sees the users' IPv4 connections after NAT, from the firewall's own address, so none of them is cut by server name - add the interfaces the users are on")
+
+
 def totals():
     """sni_cut.py's cuts, {policy uuid: connections}, as its record keeps them."""
     record = categories.load(SNI_STATUS, {})
@@ -367,7 +400,8 @@ def page(root):
                      'groups': sum(1 for r in conf['identity']['rows'].values() if r['kind'] == 'group'),
                      'users': sum(1 for r in conf['identity']['rows'].values() if r['kind'] == 'user')},
         'problem': why if conf['on'] else None, 'addresses': len(resolved['addresses']),
-        'left_out': resolved['left_out'], 'sni': {'problem': sni_problem(root) if conf['on'] else None,
+        # the cut by server name: why it reads nothing, or why it sees no user's IPv4 connection
+        'left_out': resolved['left_out'], 'sni': {'problem': (sni_problem(root) or nat_problem(root)) if conf['on'] else None,
                                                   'message': last.get('message') if isinstance(last.get('message'), list) else []},
     }
 

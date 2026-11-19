@@ -14,7 +14,10 @@ Services: Intrusion Detection: Administration, advanced mode: Enable eve TLS log
 extended logging, or sni among Eve TLS custom logging, which overrides extended where it is set
 (policies.sni_problem()). Nothing of the Intrusion Detection is turned on here: the page says what is
 missing. IDS mode, which only listens, is enough; Suricata must see the users' own addresses - on the
-interface they are on, before NAT - as os-useridentity maps those.
+interface they are on, before NAT - as os-useridentity maps those. Where it listens only on interfaces that
+lead to a gateway (WAN, OPNsense's default) the tab says so (policies.nat_problem()), and where the IPv4 TLS
+lines read come only from the firewall's own address, this line does (seen()): it sees the users' IPv4
+connections after NAT, from an address no policy holds. IPv6, not translated, is read all the same.
 
 FOR EACH SUCH LINE whose client (src_ip) a policy holds now (policies.resolve(): an address os-useridentity
 maps to one user now, with all that reaches the firewall from it, never one of the firewall's or one it
@@ -75,6 +78,7 @@ WHO_EVERY = 60          # seconds between two readings of who the policies hold,
 OWN_EVERY = 60          # seconds between two readings of the firewall's own addresses
 HEAD = 256              # bytes of the log's start kept, to tell it from a log emptied and grown again
 LOCK_WAIT = 30          # seconds the minute's run waits for the last one to end
+NAT_LINES = 20          # IPv4 lines from the firewall's own address, and none from a client's, that say NAT hides the users
 NAME = re.compile(r'^(?=.{1,253}\Z)[a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9_])?(\.[a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9_])?)+\Z')
 
 
@@ -206,6 +210,7 @@ class Watch:
         self.config_mtime, self.conf, self.root = None, None, None
         self.who_key, self.who_at, self.own_at = None, None, None
         self.resolved, self.why, self.own, self.depends, self.problem = {'addresses': {}}, None, None, None, None
+        self.nets, self.nat = None, None
         self.entries, self.names, self.changed = {}, {}, False
 
     def reload(self, now):
@@ -219,14 +224,20 @@ class Watch:
                                                         'policies': policies.read(None), 'root': None}
             self.root = self.conf['root']
             self.problem = policies.sni_problem(self.root)
+            self.nat = policies.nat_problem(self.root)
             self.entries = categories.catalogue()
             self.who_at = self.own_at = None
+            # what the TLS lines of IPv4 showed (seen()), counted again from a change of the settings
+            nat = self.state.get('nat') if isinstance(self.state.get('nat'), dict) else {}
+            if nat.get('config') != m:
+                self.state['nat'] = {'config': m, 'after': 0, 'before': 0}
         mine = self.conf['policies']
         if not mine['on']:
             return
         if self.own_at is None or now - self.own_at >= OWN_EVERY:
             self.own_at = now
             self.own = policies.own_addresses(self.root)
+            self.nets = policies.own_networks()
             self.depends = policies.infrastructure(self.root)       # gateways, DNS servers, VPN peers
             self.who_at = None
         key = []
@@ -326,6 +337,25 @@ class Watch:
         except OSError:
             self.state.update(inode=None, offset=0, head=None)
 
+    def seen(self, event):
+        """A TLS line of IPv4 counted for the page: from the firewall's own address to one beyond its
+        networks - a client's connection after NAT, where Suricata listens on WAN alone, or the firewall's
+        own - or from another address, a client seen as it is. Lines of the first kind and none of the
+        second say that the Intrusion Detection sees the users after NAT (message())."""
+        src, dst = event['src'][0], event['dst'][0]
+        nat = self.state.get('nat')
+        if ':' in src or self.own is None or self.nets is None or not isinstance(nat, dict):
+            return
+        if src not in self.own:
+            nat['before'] = nat.get('before', 0) + 1
+        elif dst not in self.own and dst not in self.nets:
+            nat['after'] = nat.get('after', 0) + 1
+
+    def after_nat(self):
+        """Whether the TLS lines of IPv4 read since the settings changed say the users are seen after NAT."""
+        nat = self.state.get('nat') if isinstance(self.state.get('nat'), dict) else {}
+        return nat.get('after', 0) >= NAT_LINES and not nat.get('before')
+
     def once(self, now=None):
         now = time.time() if now is None else now
         self.reload(now)
@@ -359,6 +389,7 @@ class Watch:
                 fh.seek(start)
                 for event in tls_lines(fh, at):
                     summary['read'] += 1
+                    self.seen(event)
                     who = held.get(event['src'][0])
                     if who is None:
                         continue
@@ -439,6 +470,9 @@ class Watch:
             parts.append(self.problem)
         elif self.why is not None:
             parts.append(self.why)
+        if self.problem is None and self.nat is None and self.after_nat():
+            # the settings did not say it (policies.nat_problem(), on the tab): the TLS log does
+            parts.append(T("the IPv4 TLS lines read come only from the firewall's own address: the Intrusion Detection sees the users after NAT, so none of their IPv4 connections is cut by server name - add the interfaces they are on to its Interfaces"))
         if summary.get('error'):
             parts.append(summary['error'])
         total = sum(v for v in self.state['totals'].values() if isinstance(v, int))

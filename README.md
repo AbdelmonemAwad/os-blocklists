@@ -338,7 +338,13 @@ Block lists in one place: addresses, DNS names, UT1's web categories - for every
     Administration, advanced mode, **Enable eve TLS logging**, and **Eve TLS extended logging**, or `sni`
     among **Eve TLS custom logging**, which overrides extended where it is set. The plugin turns none of
     them on; the tab says what is missing. IDS mode, which only listens, is enough, on the interface the
-    users are on, where Suricata sees their own addresses, before NAT. For a line whose client a policy
+    users are on, where Suricata sees their own addresses, before NAT. OPNsense's default for the
+    Intrusion Detection's **Interfaces** is WAN alone: there it sees a user's IPv4 connection after
+    outbound NAT, from the firewall's own address, which no policy holds, and cuts none of them (IPv6, not
+    translated, it still sees as it is). The tab says so where every interface it listens on leads to a
+    gateway - WAN, one with a gateway set, one taking its address by DHCP or PPPoE - and outbound NAT is
+    not off; and the cut's line says so where the IPv4 TLS lines read since the settings last changed come
+    only from the firewall's own address, twenty or more and none from a client's. For a line whose client a policy
     holds, the name and each name above it are looked up in that policy's categories; where one holds it
     and no exception covers it, the connection's pf states are killed by id - those of its two ends, made
     no later than the line, as for a JA4 fingerprint - and, where os-xgs-npu is installed, it is dropped
