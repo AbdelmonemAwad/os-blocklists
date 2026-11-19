@@ -117,7 +117,8 @@ def main():
         # the plan's three: a name one UT1 category holds, an address in a listed table, a name in nothing
         one = lookup.lookup('www.casino.example')
         check(one['kind'] == 'name' and one['found'] == 2
-              and one['categories']['held'] == [{'id': 'gambling', 'name': 'Gambling', 'entry': 'casino.example', 'exception': ''}],
+              and one['categories']['held'] == [{'id': 'gambling', 'name': 'Gambling', 'entry': 'casino.example', 'exception': '',
+                                                  'policy': False}],
               'a name of one UT1 category: Gambling, by its parent casino.example: %r' % (one.get('categories'),))
         check([(u['entry'], u['wildcard'], u['mine'], u['passes']) for u in one['unbound']['held']] == [('casino.example', True, True, False)]
               and one['unbound']['held'][0]['description'] == 'Block Lists: web categories (UT1)',
@@ -160,8 +161,8 @@ def main():
         check([u for u in both['unbound']['held'] if not u['mine']] == [{'mine': False, 'description': 'Office'}],
               'a policy of the owner\'s holding the name and a name above it: told once: %r' % (both['unbound'],))
         check(lookup.lookup('phish.example')['categories']['held'] == [
-            {'id': 'malware', 'name': 'Malware', 'entry': 'phish.example', 'exception': ''},
-            {'id': 'phishing', 'name': 'Phishing', 'entry': 'phish.example', 'exception': ''}],
+            {'id': 'malware', 'name': 'Malware', 'entry': 'phish.example', 'exception': '', 'policy': False},
+            {'id': 'phishing', 'name': 'Phishing', 'entry': 'phish.example', 'exception': '', 'policy': False}],
             'malware and phishing, one file: both named')
         check(lookup.lookup('source_nets')['unbound']['held'] == [] and lookup.lookup('general')['unbound']['held'] == []
               and lookup.lookup('decoy.example')['unbound']['held'] == [],

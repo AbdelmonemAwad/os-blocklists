@@ -10,12 +10,14 @@ tables of its own aliases (cut.owned()) that pf has. The web categories and Unbo
 names: an address is not looked up there.
 
 A NAME: the UT1 categories applied (categories.py's files) that hold it or a parent of it - a UT1 name
-means every subdomain - and the exception that lets it through this plugin's policy, where one does; and
-Unbound's own blocklist data, /var/unbound/data/dnsbl.json, read and never written: each entry for the
-name, and for a parent of it where the entry is a wildcard one, as Unbound's module matches them: for
-this plugin's policy, the entry and whether its exceptions let the name through; for a policy of the
-owner's in Unbound DNS: Blocklists, only that it holds the name, and its description - none of its
-networks, lists or allowlist, which whoever may see Block Lists need not be allowed to see. The file may hold millions of names; it is searched where it lies
+means every subdomain - those for every client and those of the web policies by user (2026-11-20), and the
+exception that lets it through this plugin's policies, where one does; and Unbound's own blocklist data,
+/var/unbound/data/dnsbl.json, read and never written: each entry for the name, and for a parent of it where
+the entry is a wildcard one, as Unbound's module matches them: for this plugin's policies, the entry and
+whether its exceptions let the name through - for one of the web policies by user its description, never
+its networks, the addresses of users; for a policy of the owner's in Unbound DNS: Blocklists, only that it
+holds the name, and its description - none of its networks, lists or allowlist, which whoever may see
+Block Lists need not be allowed to see. The file may hold millions of names; it is searched where it lies
 (mmap), never loaded whole. pf's tables hold addresses: a name is not resolved, and not looked up there.
 
 Its texts for the page are categories.T(): the page's controller translates them.
@@ -116,14 +118,23 @@ def web_categories(name):
     active = categories.load(categories.ACTIVE, {})
     applied = active.get('categories') if isinstance(active, dict) and isinstance(active.get('categories'), dict) else {}
     excepted = active.get('exceptions') if isinstance(active, dict) and isinstance(active.get('exceptions'), list) else []
+    users = active.get('users') if isinstance(active, dict) and isinstance(active.get('users'), dict) else {}
     entries = categories.catalogue()
     wanted = set(suffixes(name))
     passing = next((s for s in suffixes(name) if s in excepted), '')
     out = {'applied': len(applied), 'held': [], 'errors': []}
-    by_archive = {}
+    by_archive, policy = {}, set()
     for cid, archive in sorted(applied.items()):
         if isinstance(cid, str) and isinstance(archive, str) and categories.ID.match(cid) and categories.ID.match(archive):
             by_archive.setdefault(archive, []).append(cid)
+    # the web policies by user: the categories of each archive they block, which no client but their users'
+    for archive, item in sorted(users.items()):
+        if not (isinstance(archive, str) and categories.ID.match(archive) and isinstance(item, dict)) or archive in by_archive:
+            continue
+        cids = [c for c in (item.get('categories') or []) if isinstance(c, str) and categories.ID.match(c)]
+        if cids:
+            by_archive[archive] = cids
+            policy.add(archive)
     for archive, cids in sorted(by_archive.items()):
         found = []
         try:
@@ -138,7 +149,7 @@ def web_categories(name):
         for entry in sorted(found, key=len, reverse=True):
             for cid in cids:
                 out['held'].append({'id': cid, 'name': (entries.get(cid) or {}).get('name', cid), 'entry': entry,
-                                    'exception': passing})
+                                    'exception': passing, 'policy': archive in policy})
     return out
 
 
@@ -194,7 +205,7 @@ def unbound(name, path=None):
             idx = str(item.get('idx') or '')
             policy = config.get(idx) if isinstance(config.get(idx), dict) else {}
             description = str(policy.get('description') or '')
-            if idx != categories.POLICY:
+            if not idx.startswith(categories.POLICY_PREFIX):
                 # A policy of the owner's in Unbound DNS: Blocklists: only that it holds the name, by its
                 # description, once - not its networks, lists, entries or allowlist. The tab is open to
                 # whoever may see Block Lists, who need not be allowed to see Unbound's settings.
@@ -208,8 +219,9 @@ def unbound(name, path=None):
                     passes = re.compile(policy['passlist'], re.IGNORECASE).match(name) is not None
                 except re.error:
                     passes = False
+            # one of the web policies by user: by its description - its networks are the addresses of users
             out['held'].append({'mine': True, 'entry': entry, 'wildcard': wildcard, 'description': description,
-                                'bl': str(item.get('bl') or ''), 'passes': passes})
+                                'bl': str(item.get('bl') or ''), 'passes': passes, 'users': idx != categories.POLICY})
     return out
 
 
