@@ -521,17 +521,23 @@ hardware`). Without os-xgs-npu nothing changes.
   logged on is filtered by server name within seconds, by DNS within minutes, and an address that has
   just left the map the same way round. Each change rebuilds Unbound's whole blocklist - the owner's
   lists from its cache - and Unbound loads it whole: on a busy morning of logons, a rebuild every five
-  minutes at the most.
+  minutes at the most. On the second XGS 3300 (2026-11-20), with a 9 MiB blocklist, a rebuild took 1.0 to
+  1.6 s, its process 0.99 to 1.54 s of processor time and 108 to 143 MB at its peak.
 - **the memory of a web policy by user** - each of their policies holds every name of its archive again,
   one entry a name for each family of address that has users: Phishing and Malware for users on IPv4 and
   on IPv6 is that category's names twice more. The page counts the entries and estimates their memory at
   the bytes a name measured for the policy for every client, more than a second entry of a name takes -
-  not measured. And OPNsense's Unbound module never caches a name its blocklist holds, for any client
+  not measured. Measured once for a category no policy for every client holds: on the second XGS 3300
+  (2026-11-20), Gambling for users on IPv4 - 95,180 entries, 74 MiB as the page estimated - raised
+  Unbound's memory by 76 MiB (72,680 to 150,436 KiB), and the rebuilds of the hours after it left it
+  between 104 and 215 MiB. And OPNsense's Unbound module never caches a name its blocklist holds, for any client
   (`no_cache_store`), so a category of a policy loses Unbound's cache for every client, as one for every
   client does. It matches A, AAAA, CNAME and HTTPS queries only.
 - **the time of a web policy by user** - at every query of a name a policy holds, whoever asks, OPNsense's
   Unbound module tries that policy's addresses one by one: on a desktop computer about 0.3 ms at 1,000
-  addresses, 0.7 ms at 2,048 and 21 ms at 65,536, for each policy tried - not measured on a firewall. So a
+  addresses, 0.7 ms at 2,048 and 21 ms at 65,536, for each policy tried - not measured on a firewall at
+  those counts. On the second XGS 3300 with one address in a policy (2026-11-20), a client's query of a
+  held name was answered in 2.7 ms, the median of 20, and of a name no list holds in 2.5 ms. So a
   policy gives Unbound 2,048 addresses at most for a category and a family, the lowest; the others are
   held by the cut by server name alone, and the tab says how many.
 - **by server name: what TLS shows in the clear** - QUIC (HTTP/3) is not in the Intrusion Detection's
