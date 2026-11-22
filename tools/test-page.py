@@ -193,6 +193,16 @@ out.empty = {};
     out.empty[grid] = [load('', {rows: []}), load('x', {rows: []}), load('', {rows: [{}]}), load('', {rows: []}),
                        load('', {status: 'failed'})];
 });
+/* the IPS drops grid's line: the setting off first; held when it is on; a status read while it shows
+   gives it the setting's new state */
+const ids = R.grids['grid-ids'].options;
+const idsLoad = rows => { ids.requestHandler({searchPhrase: ''}); ids.responseHandler({rows: rows});
+                          return byId('bl-ids-empty').shown ? byId('bl-ids-empty').getText() : null; };
+const idsWith = on => { const s = copy(base); s.ids = {on: on}; R.status(s); };
+out.idsEmpty = [];
+idsWith(false); out.idsEmpty.push(idsLoad([]));
+idsWith(true); out.idsEmpty.push(byId('bl-ids-empty').getText(), idsLoad([]), idsLoad([{}]));
+idsWith(false); idsLoad([]); idsWith(true); out.idsEmpty.push(byId('bl-ids-empty').getText());
 console.log(JSON.stringify(out));
 '''
 
@@ -259,7 +269,12 @@ def layout():
             check('id="show_all_help_' + name + '"' in body or 'base_form' in body,
                   'layout: the %s tab has a full help switch for its help' % name)
     switches = re.findall(r'id="(show_all_help_[a-z]+)"', html)
-    check(switches == ['show_all_help_lists', 'show_all_help_ids'], 'layout: the tabs\' own switches: %r' % (switches,))
+    check(switches == ['show_all_help_lists', 'show_all_help_categories', 'show_all_help_policies', 'show_all_help_ids'],
+          'layout: the tabs\' own switches, one on each bar of a tab with help: %r' % (switches,))
+    for name in ('categories', 'policies'):
+        bar = html.split('<div id="%s" class="tab-pane' % name, 1)[1].split('<div class="bl-bar clearfix">', 1)[1]
+        bar = bar.split('</div>', 1)[0]
+        check('id="show_all_help_%s"' % name in bar, 'layout: the %s bar ends with its full help switch' % name)
     check('<span id="bl-project" style="display: none;"><span class="hidden" data-for="help_for_page">' in html,
           'layout: what os-xgs-npu changes, help shown only where it is installed')
     # the long texts that were always shown are help now: none left in a plain text-muted block
@@ -336,9 +351,12 @@ def main():
           and out['apply']['result']['text'].startswith('Saved. The policies reach Unbound DNS'),
           'Apply of the tab: its form saved, then the page\'s Apply, and said: %r' % (out['apply'],))
     empty = out['empty']
+    off = 'Block what the IPS drops is off: turn it on in Settings.'
+    held = 'No address held yet: one is held when the IPS policy drops what it sends.'
+    check(out['idsEmpty'] == [off, held, held, None, held],
+          'empty line of grid-ids: off first, held when on, a row, a status read while it shows: %r' % (out['idsEmpty'],))
     for grid, text in (('grid-policies', 'No web policy yet: add one with the + button, then Apply.'),
-                       ('grid-ids', 'No address held: one is held when the IPS policy drops what it sends, with Block what the '
-                                    'IPS drops on in Settings.'),
+                       ('grid-ids', off),
                        ('grid-seen', 'No fingerprint seen: the end of the TLS log of the Intrusion Detection holds none.')):
         check(empty[grid] == [text, None, None, text, None],
               'empty line of %s: none, a search, a row, none again, a failed call - %r' % (grid, empty[grid]))

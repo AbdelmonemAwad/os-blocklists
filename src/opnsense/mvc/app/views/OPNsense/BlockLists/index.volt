@@ -24,12 +24,12 @@
     .xgs-card .fa { opacity: 0.35; float: inline-end; font-size: 18px; margin-top: 2px; }
     .xgs-head { padding-top: 5px; padding-bottom: 5px; font-size: 16px; }
     /* KIT-CSS-END */
-    /* A grid whose columns fill the width shows a one-pixel sideways bar when no vertical one takes
-       the difference; wide screens never need to scroll it sideways. */
     /* each tab's one line of context; its link and the full help switch at the end of the line */
     .bl-bar { padding: 10px 15px; }
     .bl-bar .pull-right > * { margin-inline-start: 6px; }
     .bl-note { padding: 0 15px 10px; }
+    /* A grid whose columns fill the width shows a one-pixel sideways bar when no vertical one takes
+       the difference; wide screens never need to scroll it sideways. */
     @media (min-width: 768px) {
         #grid-lists .tabulator-tableholder, #grid-dns .tabulator-tableholder,
         #grid-seen .tabulator-tableholder, #grid-categories .tabulator-tableholder,
@@ -165,6 +165,8 @@
 
             /* the IPS drops tab: why nothing is entered, where something keeps it; how many are held */
             const ids = data.ids || {};
+            ids_off = ids.on === false;
+            $('#bl-ids-empty').text(plain(ids_empty()));
             $('#bl-ids-problem').text(plain(ids.problem || '')).toggle(!!(ids.on && ids.problem));
             $('#bl-ids-line').text(plain(ids.error || ids.message || "{{ lang._('not run yet') }}"));
 
@@ -199,6 +201,13 @@
             $('#bl-pol-sni').text(plain(!pol.on ? "{{ lang._('off') }}" : (sni.message || "{{ lang._('not run yet') }}")));
         }
 
+        /* the IPS drops grid's empty line: the setting off first, as the last status read says */
+        let ids_off = false;
+        function ids_empty() {
+            return ids_off ? "{{ lang._('Block what the IPS drops is off: turn it on in Settings.') }}" :
+                "{{ lang._('No address held yet: one is held when the IPS policy drops what it sends.') }}";
+        }
+
         function refresh() {
             ajaxGet('/api/blocklists/service/status', {}, draw);
         }
@@ -221,7 +230,7 @@
                 },
                 responseHandler: function (response) {
                     const rows = response && Array.isArray(response.rows) ? response.rows : null;
-                    empty_line(target, !phrase && rows !== null && !rows.length, text);
+                    empty_line(target, !phrase && rows !== null && !rows.length, typeof text === 'function' ? text() : text);
                     return response;
                 }
             };
@@ -326,7 +335,7 @@
            made of an address's characters. */
         $('#grid-ids').UIBootgrid({
             search: '/api/blocklists/service/search_ids',
-            options: Object.assign(empty_by_grid('#bl-ids-empty', "{{ lang._('No address held: one is held when the IPS policy drops what it sends, with Block what the IPS drops on in Settings.') }}"), {
+            options: Object.assign(empty_by_grid('#bl-ids-empty', ids_empty), {
                 selection: false,
                 formatters: {
                     address: function (column, row) {
@@ -674,10 +683,11 @@
             <span class="pull-right">
                 <a href="https://dsi.ut-capitole.fr/blacklists/index_en.php" target="_blank" rel="noopener noreferrer">UT1</a>
                 <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener noreferrer">CC BY-SA 4.0</a>
+                <span><i class="fa fa-info-circle fa-sm fa-fw text-primary"></i> <small>{{ lang._('full help') }}</small> <a href="#"><i class="fa fa-toggle-off fa-fw text-danger" id="show_all_help_categories"></i></a></span>
             </span>
             <span class="text-muted">{{ lang._('Names blocked by DNS, by category: the categories of UT1, Universite Toulouse 1 Capitole, under the licence CC BY-SA 4.0.') }}</span>
         </div>
-        {# its explanations are shown by the full help switch of the form below, as its fields' help is #}
+        {# its explanations and its form's field help are shown by either switch, the bar's or the form's #}
         <div class="hidden text-muted bl-note" data-for="help_for_categories">
             {{ lang._('Web categories block names by DNS, through the Unbound blocklist of OPNsense itself, in a policy of their own for every client, beside the policies of Unbound DNS: Blocklists, which are left as they are. The categories are those of UT1, Universite Toulouse 1 Capitole, under the licence CC BY-SA 4.0; the firewall fetches them itself.') }}
         </div>
@@ -715,10 +725,11 @@
         <div class="bl-bar clearfix">
             <span class="pull-right">
                 <a href="/ui/useridentity">{{ lang._('Open User Identity') }}</a>
+                <span><i class="fa fa-info-circle fa-sm fa-fw text-primary"></i> <small>{{ lang._('full help') }}</small> <a href="#"><i class="fa fa-toggle-off fa-fw text-danger" id="show_all_help_policies"></i></a></span>
             </span>
             <span class="text-muted">{{ lang._('Web categories blocked for groups and users of User Identity, by DNS and by server name.') }}</span>
         </div>
-        {# its explanations are shown by the full help switch of the form below, as its fields' help is #}
+        {# its explanations and its form's field help are shown by either switch, the bar's or the form's #}
         <div class="hidden text-muted bl-note" data-for="help_for_policies">
             {{ lang._('Each policy blocks its groups and users of User Identity from its web categories: by DNS, at the addresses User Identity maps to them now, and by cutting their TLS connections to a name of those categories, read from the TLS log of the Intrusion Detection. An address User Identity maps to one user is held as that user, with all that reaches the firewall from it - the devices behind a router or NAT inside the network, the clients of a proxy or of a DNS forwarder: put such machines in Never map of User Identity. Never held: an address it marks shared, an address of the firewall itself, and its gateways, DNS servers and VPN peers. The exceptions of the Web categories tab apply here too.') }}
         </div>
