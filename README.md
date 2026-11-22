@@ -396,6 +396,10 @@ Block lists in one place: addresses, DNS names, UT1's web categories - for every
   Block Lists, who need not be allowed to see Unbound's settings. A name is not resolved, and not looked
   up in pf's tables, which hold addresses. What is looked up is checked twice before anything runs - by the page's controller and by
   the script: a host name, or an IPv4 or IPv6 address, nothing else.
+- **the tabs** (since 2026-11-22) - each says in one line what it shows; what its columns and parts mean is
+  in its full help - the switch at the end of that line, or the form's own on Web categories and Web
+  policies - and the credit of UT1's categories and its licence stay in view. An empty grid says why it
+  is empty and what to do: no web policy, no address held for the IPS drops, no fingerprint seen.
 
 ~~a page in the XGS section of OPNsense's menu~~ - it is under **Firewall**, beside Aliases and Rules
 (under **XGS** when os-xgs-npu is installed): it writes the one and adds to the other, and it is not
@@ -840,7 +844,9 @@ grid's counts, the texts translated - the DNS part's warning too - and Apply's o
 runs the page's script under node with a stand-in for jQuery: the tab's lines on, off, without User
 Identity and with each reason said, the DNS part's warning, the addresses over the cap, the grid's
 endpoints and formatters, the Web categories tab's mark and the Lookup tab's lines; and reads what the tab,
-the switch's help and the page's privilege tell the owner. Each part was broken in a copy of the tree and a
+the switch's help and the page's privilege tell the owner. Since 2026-11-22 it also drives the empty lines of
+the web policies, the IPS drops and the fingerprints seen through each grid's own load, and reads that every
+long explanation is help, hidden until full help is on, on a tab with a switch for it (39 checks). Each part was broken in a copy of the tree and a
 test failed for each (36 mutations at the build, 18 more at the review's fixes).
 
 To be run on a firewall before this is merged: User Identity's own map from a domain controller's logons,

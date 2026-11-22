@@ -8,6 +8,10 @@ server name, domain members most likely asking their domain controllers, address
 its grid's endpoints and formatters (a list field shown by its labels, the counts), the Web categories
 grid's state of a category a policy alone names, and the Lookup tab naming the policies by user once, never
 their addresses. Then what the tab, the switch's help and the page's privilege tell the owner (texts()).
+The empty lines of the grids the page edits or the status call does not count - the web policies, the IPS
+drops and the fingerprints seen - from each load of their own grid: none, a search that found none, a row,
+none again, a call that failed. And the page's standard (layout()): one line of context on a tab, its
+explanations hidden until full help is on, and a switch on each tab that has them.
 The template's texts are put in as their English msgids. No OPNsense, no browser:
 
     python3 tools/test-page.py
@@ -176,6 +180,19 @@ R.handlers['applyPoliciesAct:click'].call(byId('applyPoliciesAct'));
 R.call({status: 'ok', changes: []});
 out.apply = {requests: R.requests.filter(r => r.startsWith('save') || r.startsWith('call /api/blocklists/service/apply')),
              result: line('bl-pol-result'), timers: R.timers};
+/* the empty lines: from each load of a grid's own, after an add, a delete or a take-out too */
+R.handlers['seenAct:click']();
+out.empty = {};
+[['grid-policies', 'bl-pol-empty'], ['grid-ids', 'bl-ids-empty'], ['grid-seen', 'bl-seen-empty']].forEach(([grid, id]) => {
+    const options = R.grids[grid].options;
+    const load = (phrase, response) => {
+        options.requestHandler({searchPhrase: phrase});
+        options.responseHandler(response);
+        return byId(id).shown ? byId(id).getText() : null;
+    };
+    out.empty[grid] = [load('', {rows: []}), load('x', {rows: []}), load('', {rows: [{}]}), load('', {rows: []}),
+                       load('', {status: 'failed'})];
+});
 console.log(JSON.stringify(out));
 '''
 
@@ -225,6 +242,31 @@ def texts():
                encoding='utf-8').read()
     check('how many addresses each policy holds now, so whether its users are logged on' in acl,
           'texts (privilege): the page shows how many addresses each policy holds now, so whether its users are logged on')
+
+
+def layout():
+    """The page's standard: each long explanation is a help block, hidden until full help is on, and every
+    tab that has one also has a switch for it - its own, or its form's (base_form's, of the Web categories,
+    the Web policies and Settings); the explanation that holds where os-xgs-npu is installed is one too."""
+    volt = open(VOLT, encoding='utf-8').read()
+    blocks = re.findall(r'<(?:div|span) ([^>]*data-for="help_for_[a-z]+"[^>]*)>', volt)
+    check(blocks and all(re.search(r'class="hidden[ "]', b) for b in blocks),
+          'layout: every help block hidden until full help is on: %r' % (blocks,))
+    html = volt.split('</script>', 1)[1]
+    tabs = re.split(r'\n    <div id="([a-z0-9]+)" class="tab-pane', html)
+    for name, body in zip(tabs[1::2], tabs[2::2]):
+        if 'data-for="help_for_' in body:
+            check('id="show_all_help_' + name + '"' in body or 'base_form' in body,
+                  'layout: the %s tab has a full help switch for its help' % name)
+    switches = re.findall(r'id="(show_all_help_[a-z]+)"', html)
+    check(switches == ['show_all_help_lists', 'show_all_help_ids'], 'layout: the tabs\' own switches: %r' % (switches,))
+    check('<span id="bl-project" style="display: none;"><span class="hidden" data-for="help_for_page">' in html,
+          'layout: what os-xgs-npu changes, help shown only where it is installed')
+    # the long texts that were always shown are help now: none left in a plain text-muted block
+    for msgid in ('Each policy blocks its groups', 'Unbound DNS knows a client', 'Addresses now: those User Identity',
+                  'Names: those of the copy fetched', 'Web categories block names by DNS', 'The sources of what the Intrusion'):
+        at = html.index(msgid)
+        check('data-for="help_for_' in html[html.rindex('<div', 0, at):at], 'layout: %s... is help' % msgid)
 
 
 def main():
@@ -293,7 +335,15 @@ def main():
     check(out['apply']['requests'] == ['save frm_policies', 'call /api/blocklists/service/apply {}'] and out['apply']['result']['shown']
           and out['apply']['result']['text'].startswith('Saved. The policies reach Unbound DNS'),
           'Apply of the tab: its form saved, then the page\'s Apply, and said: %r' % (out['apply'],))
+    empty = out['empty']
+    for grid, text in (('grid-policies', 'No web policy yet: add one with the + button, then Apply.'),
+                       ('grid-ids', 'No address held: one is held when the IPS policy drops what it sends, with Block what the '
+                                    'IPS drops on in Settings.'),
+                       ('grid-seen', 'No fingerprint seen: the end of the TLS log of the Intrusion Detection holds none.')):
+        check(empty[grid] == [text, None, None, text, None],
+              'empty line of %s: none, a search, a row, none again, a failed call - %r' % (grid, empty[grid]))
     texts()
+    layout()
     print('%d of %d checks failed' % (len(FAILED), CHECKS[0]) if FAILED else '%d checks passed' % CHECKS[0])
     return 1 if FAILED else 0
 
