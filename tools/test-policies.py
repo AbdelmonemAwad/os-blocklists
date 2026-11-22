@@ -921,6 +921,30 @@ def sni_tests(tmp):
     answer = quiet_main('--for', '0')
     check('message' in answer and 'connections cut now' in answer['message'], 'sni: a run prints its line: %r' % (answer,))
     check('message' in quiet_main('--status'), 'sni: --status gives the last run\'s record')
+    # the minute's run begun with the Intrusion Detection off, turned on while it runs: the run sees the change
+    # and reads from it - a connection opened then is cut by the same run, not left to the next minute's, which
+    # would begin at the log's end, after the connection's one TLS line
+    config(ids='0')
+    real_time = sni_cut.time
+    clock = {'at': real_time.monotonic(), 'naps': 0}
+
+    def nap(seconds):
+        clock['at'] += seconds
+        clock['naps'] += 1
+        if clock['naps'] == 1:
+            config()
+        elif clock['naps'] == 2:
+            log(tls('192.0.2.10', 50001, '203.0.113.80', 443, 'www.casino.example', time.time()))
+
+    sni_cut.time = types.SimpleNamespace(time=real_time.time, monotonic=lambda: clock['at'], sleep=nap)
+    del killed[:]
+    try:
+        answer = quiet_main('--for', '10')
+    finally:
+        sni_cut.time = real_time
+    check(sorted(killed) == ['00000000000000b1', '00000000000000b2'] and clock['naps'] >= 3,
+          'sni: the Intrusion Detection turned on during the minute\'s run - the run goes on, and a connection opened '
+          'then is cut by it: %r %r %r' % (sorted(killed), clock['naps'], answer))
     config(on='0')
     answer = quiet_main()
     check('off: nothing is cut by server name' in answer['message'], 'sni: off - said: %r' % (answer,))

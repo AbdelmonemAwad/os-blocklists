@@ -44,7 +44,9 @@ THE LOG is read as ids_list.py reads it, from where the last reading stopped (it
 bytes, kept in STATUS): after a rotation the old log's rest (eve.json.0) first, then the new one from its
 start; a log emptied in place, or grown again past the offset, from its start; a last line not yet ended
 left for the next reading. Turned on - or the TLS log made to carry the name - it begins at the log's end:
-nothing logged before is cut. Off, nothing is read, and it begins at the end again when it is on. Where no
+nothing logged before is cut. The minute's run, on but with no server name logged, keeps watching the
+settings, so it begins within EVERY seconds of the Intrusion Detection's change, not at the next minute.
+Off, nothing is read, and it begins at the end again when it is on. Where no
 address is held, the log is passed over to its end, unread. Never fails its caller: prints one JSON object
 and exits 0; what it could not do is in the answer, in STATUS and in the system log.
 """
@@ -545,9 +547,11 @@ def main(argv):
                 if w.changed:
                     w.save()
                     w.changed = False
-                # off, or no server name logged: the next minute's run looks again
-                mine = w.conf['policies']
-                if seconds and (not mine['on'] or w.problem is not None):
+                # off: the next minute's run looks again. On with no server name logged yet - the Intrusion
+                # Detection off, or its TLS log without the name - the run goes on watching the settings, so the
+                # reading begins within EVERY seconds of their change rather than at the next minute's run: a
+                # connection opened between the two has its one TLS line logged before, and would never be cut
+                if seconds and not w.conf['policies']['on']:
                     break
                 if time.monotonic() + EVERY > until:
                     break
