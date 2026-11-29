@@ -524,17 +524,23 @@ hardware`). Without os-xgs-npu nothing changes.
 - **web policies by DNS take about six minutes** - `categories.py` gives Unbound the users' addresses
   at its run, every five minutes, and Unbound reads its blocklist within a minute; a user who has just
   logged on is filtered by server name within seconds, by DNS within minutes, and an address that has
-  just left the map the same way round. Each change rebuilds Unbound's whole blocklist - the owner's
-  lists from its cache - and Unbound loads it whole: on a busy morning of logons, a rebuild every five
-  minutes at the most. On the second XGS 3300 (2026-11-20), with a 9 MiB blocklist, a rebuild took 1.0 to
+  just left the map the same way round - on the second XGS 3300 a client's /32 reached `dnsbl.json` 87 to
+  155 s after the logon, and the client's first 0.0.0.0 came 284 to 298 s after it (2026-11-20 to
+  2026-11-29). A name Unbound cached before the user's policy was loaded still resolves for that user
+  until its time to live ends - at least 2 minutes on the XGS 136 (2026-11-22); a name asked after it is
+  not served from the cache, and the cut by server name covers the cached one. Each change rebuilds
+  Unbound's whole blocklist - the owner's lists from its cache - and Unbound loads it whole: on a busy
+  morning of logons, a rebuild every five minutes at the most. On the second XGS 3300 (2026-11-20), with a 9 MiB blocklist, a rebuild took 1.0 to
   1.6 s, its process 0.99 to 1.54 s of processor time and 108 to 143 MB at its peak.
 - **the memory of a web policy by user** - each of their policies holds every name of its archive again,
   one entry a name for each family of address that has users: Phishing and Malware for users on IPv4 and
   on IPv6 is that category's names twice more. The page counts the entries and estimates their memory at
-  the bytes a name measured for the policy for every client, more than a second entry of a name takes -
-  not measured. Measured once for a category no policy for every client holds: on the second XGS 3300
-  (2026-11-20), Gambling for users on IPv4 - 95,180 entries, 74 MiB as the page estimated - raised
-  Unbound's memory by 76 MiB (72,680 to 150,436 KiB), and the rebuilds of the hours after it left it
+  the bytes a name measured for the policy for every client, ~~more than a second entry of a name takes -
+  not measured~~ about what a second entry takes too: on the XGS 136 (2026-11-29), Gambling for one user on
+  IPv4 raised Unbound's memory by 79,996 KiB, and the same user's IPv6 address by 82,624 KiB more (the
+  page's estimate 74 MiB a family). Measured once for a category no policy for every client holds: on the
+  second XGS 3300 (2026-11-20), Gambling for users on IPv4 - 95,180 entries, 74 MiB as the page
+  estimated - raised Unbound's memory by 76 MiB (72,680 to 150,436 KiB), and the rebuilds of the hours after it left it
   between 104 and 215 MiB. And OPNsense's Unbound module never caches a name its blocklist holds, for any client
   (`no_cache_store`), so a category of a policy loses Unbound's cache for every client, as one for every
   client does. It matches A, AAAA, CNAME and HTTPS queries only.
@@ -542,9 +548,9 @@ hardware`). Without os-xgs-npu nothing changes.
   Unbound module tries that policy's addresses one by one: on a desktop computer about 0.3 ms at 1,000
   addresses, 0.7 ms at 2,048 and 21 ms at 65,536, for each policy tried - not measured on a firewall at
   those counts. On the second XGS 3300 with one address in a policy (2026-11-20), a client's query of a
-  held name was answered in 2.7 ms, the median of 20, and of a name no list holds in 2.5 ms. So a
-  policy gives Unbound 2,048 addresses at most for a category and a family, the lowest; the others are
-  held by the cut by server name alone, and the tab says how many.
+  held name was answered in 2.7 ms, the median of 20, and of a name no list holds in 2.5 ms (1.9 and
+  1.9 ms on 2026-11-22). So a policy gives Unbound 2,048 addresses at most for a category and a family,
+  the lowest; the others are held by the cut by server name alone, and the tab says how many.
 - **by server name: what TLS shows in the clear** - QUIC (HTTP/3) is not in the Intrusion Detection's
   TLS log, and a client that hides its server name (Encrypted Client Hello) shows only its outer name; a
   browser on QUIC falls back to TLS where UDP 443 is blocked. Only TLS over TCP is cut, and only where
@@ -807,10 +813,11 @@ busy log.
 In English: [IPS drops](docs/images/ips-drops/ips-drops-en.png),
 [Settings](docs/images/ips-drops/ips-settings-en.png).
 
-The web policies by user (2026-11-19) are tested by the checks only - not on a firewall, not with User
-Identity's own collector or a domain controller, and not with Suricata. `tools/test-policies.py` writes User
-Identity's `map.json` and `groups.json` as its engine writes them, a config.xml with its rows and the
-policies, and Suricata's TLS lines, and stands in for OPNsense's `blocklists.py` and Unbound module (the
+The web policies by user (2026-11-19) are tested by the checks ~~only - not on a firewall, not with User
+Identity's own collector or a domain controller, and not with Suricata~~, and since 2026-11-20 on an XGS
+3300, an XGS 136 and a plain OPNsense in a virtual machine, with User Identity's own collector and
+Suricata (below). `tools/test-policies.py` writes User Identity's `map.json` and `groups.json` as its
+engine writes them, a config.xml with its rows and the policies, and Suricata's TLS lines, and stands in for OPNsense's `blocklists.py` and Unbound module (the
 categories test's, with a matcher that knows the client's address, as Unbound's `policy_match()` does),
 UT1's server, pf, `ifconfig`, os-xgs-npu's hwdrop and the system log. The plan's test first: two users on
 two devices, the first blocked from a category by DNS and by server name - a name of it and a name under it,
@@ -851,14 +858,142 @@ through each grid's own load, and reads that every long explanation is help, hid
 on a tab with a switch at the end of its line (42 checks). Each part was broken in a copy of the tree and a
 test failed for each (36 mutations at the build, 18 more at the review's fixes).
 
-To be run on a firewall before this is merged: User Identity's own map from a domain controller's logons,
+~~To be run on a firewall before this is merged: User Identity's own map from a domain controller's logons,
 the two users on two devices - by DNS, each device asking with its own resolver (`nslookup` with no server,
 and the browser), which resolver answered recorded: the domain controllers first, as a domain has it, then
 the firewall with the domain forwarded to them - and by server name, a browser on each, with the
 Intrusion Detection on the users' interface and logging the server name, and once on WAN alone, its
 default - Unbound's memory with a large category for users on IPv4 and on IPv6, a listed name's query
 time with the lab's users held, the time from a logon to the DNS block, the cut in hardware on the
-coprocessor, the page and its dialog in both languages, and a removal with policies applied.
+coprocessor, the page and its dialog in both languages, and a removal with policies applied.~~ Run on the
+firewalls below, but for what "Not tried on a firewall" lists after them.
+
+On the second XGS 3300, OPNsense 26.7.9 with os-xgs-npu and User Identity (os-useridentity) installed, on
+2026-11-20 (06:21-08:52 UTC, this branch before its review's last changes) and on 2026-11-22 (07:29-08:15
+UTC, at 839ed71): the lab's Active Directory domain controller sending its logons to User Identity by NXLog
+CE, as User Identity's page gives it; u1, in the group G-Staff, logged on at a client of the domain, and u2,
+in no group a policy names, at the bench machine; one policy, "Staff: no gambling", for G-Staff with
+Gambling; the Intrusion Detection in IDS mode on the users' interface, its TLS log keeping the server name
+(config.xml, the configuration backups, Unbound's `dnsbl.json` and the plugin's folder kept first and put
+back after, each time as kept):
+
+- **The install.** Over release 1.0.3 and over 1.0.4, by `install/install.sh`: rc 0 in 4 s, the model from
+  1.0.0 to 1.1.0 with the switch written off, the tab off, no `sni` folder made, no package added (205
+  before and after).
+- **By DNS.** Gambling fetched for the policy alone, 95,180 names, and marked so on the Web categories
+  tab. u1 in User Identity's map 5 to 6 s after the logon; the client's /32 in the policy's `source_nets`
+  in `dnsbl.json` 87 s (2026-11-20) and 112 s (2026-11-22) after it; the client's first 0.0.0.0 298 s
+  after it (2026-11-22). u2 got the real address. The tab: Held now 1; the grid: Addresses now 1.
+- **DNS as a domain has it.** The client asking its domain controller: the name resolved for real, and the
+  tab showed the domain controllers' warning under By DNS. With the domain's zones forwarded to the domain
+  controller (Unbound's Query Forwarding) and the client asking the firewall: 0.0.0.0, `nltest` still
+  found the domain controller, and the warning went.
+- **By server name.** u1's TLS connection to the Gambling name was cut, its last byte 7.1 s (2026-11-20)
+  and 6.0 s (2026-11-22) after its start, dropped in hardware first; the `blocklists-sni` line named the
+  policy, the address and the name, and no user (User Identity's Log user names off). The web GUI's own
+  connection from that client was still in pf 12 s in and answered after the cut. u2's connection ran its
+  20 s with nothing cut.
+- **The Intrusion Detection on WAN.** On WAN alone: the tab's NAT warning, Suricata saw the connection from
+  the firewall's own address, nothing cut. On WAN and an interface that leads to no gateway: the settings
+  said nothing, 20 or more IPv4 TLS lines came from the firewall's own address and none from a client's,
+  and the cut's line said the users are seen after NAT. Back on the users' interface: no warning, and the
+  cut worked again.
+- **The TLS log.** Extended logging instead of the server name alone: no warning, still cut. Custom logging
+  without the server name: the TLS log's warning, nothing cut.
+- **A shared address.** u3 logged on at u1's address: marked shared, held by no policy, nothing cut, and out
+  of Unbound's policy at the next run (138 s after the logon, 2026-11-22); after Forget, u1 back in
+  `dnsbl.json` at the run after.
+- **What the firewall depends on.** The client's address put among System: Settings: General's DNS
+  servers: Held now 1, then 0, the grid 0; taken out again, held again.
+- **The cost.** 20 queries from the client to the firewall, the Gambling name answered 0.0.0.0: median
+  2.7 ms (2026-11-20) and 1.9 ms (2026-11-22, mean 3.4); `www.example.com`: median 2.5 and 1.9 ms.
+  Unbound's memory: 72,680 KiB before the users' policy and 150,436 just after (2026-11-20), 72,764 and
+  163,416 (2026-11-22). A rebuild of Unbound's blocklist at the plugin's pace, a 9 MiB blocklist: 1.0 to
+  1.6 s, 0.99 to 1.54 s of processor time, 108,320 to 143,220 KiB at its peak (2026-11-20, four
+  rebuilds); 1.2 and 1.4 s, 1.11 and 1.27 s, 111,024 and 122,360 KiB (2026-11-22). `configctl unbound
+  dnsbl` waited 1.21 to 1.24 s, and 1.23 s.
+- **The page's data.** Read through its configd actions and the installed page: the dialog offers
+  G-Sales, G-Staff, u1, u2, and u3 marked "switched off in User Identity"; the tab's Held now and By DNS
+  (95,180 entries, about 74 MiB estimated) and its cuts by server name; the grid's Addresses now and Cut
+  by name; the Web categories tab's mark; Lookup naming "the web policies by user" once, never their
+  networks.
+- **The removal.** `install/uninstall.sh` with the policy applied: rc 0 in 3 s, no policy of the plugin
+  left in `dnsbl.json`, `/var/db/os-blocklists` gone, nothing of the plugin left, nothing of User
+  Identity's changed (its paths, its collector's process, its tables and its settings).
+
+On the same XGS 3300 on 2026-11-29, in three passes (10:59-11:23, 12:38-12:55 and 22:48-23:05 UTC; the
+figures are the last two's), at this branch's last commit, whose code is 839ed71's: the domain
+controller did not answer, so the bench machine stood in for it, sending logon events with no directory behind them. The lab's install of 839ed71 was removed by its
+own `uninstall.sh` (rc 0 in 3 s, nothing left), then the branch installed as an owner installs it: rc 0
+in 4 to 5 s, the model at 1.1.0 with the switch off; over release 1.0.4 with its settings saved: rc 0 in
+4 s, the settings migrated to 1.1.0 and the switch written off. u1 mapped 3 s after the logon event; the
+client's /32 in `dnsbl.json` 144 and 142 s after it, by the run every five minutes; the client's first
+0.0.0.0 285 and 284 s after it; Unbound's memory up by 80,344 and 80,212 KiB, `dnsbl.json` by 9,946,804
+bytes. u1's TLS connection cut 7.1 and 6.1 s after its start, "1 connection dropped in hardware" logged
+before the cut, no user named, only the server name in the TLS log; the web GUI's connection kept; the
+bench machine, mapped to no one, streamed 20 s uncut. The tab then read "1 connections cut now, 1 in all;
+1 dropped in hardware now". The removal with the policy applied: rc 0 in 3 to 4 s, as on 2026-11-22.
+
+On the XGS 136, OPNsense 26.7.9 with os-xgs-npu:
+
+- **2026-11-20 (08:53-15:33 and 19:40-19:57 UTC)**, with a route on the test PC that sent the lab domain's
+  traffic through the XGS 136 for the evening's run: the install (the same migration and switch, and the
+  tab's warning that User Identity is not installed, before it was), User Identity with NXLog CE from the
+  domain controller, a TCP connection from the domain's client through the XGS 3300 and the XGS 136 to a
+  listener behind it, u1 mapped 4 to 5 s after the logon and in `dnsbl.json` 130 to 298 s after it, the
+  NAT warning, the page's data, the removal. The cut by server name did not cut: Suricata logged the name
+  from u1's address, and nothing read it. Found on 2026-11-22 and changed in this branch (839ed71): with
+  the web policies on and the Intrusion Detection off, the minute's run of `sni_cut.py` ended at its
+  first reading, and once the Intrusion Detection was turned on nothing read its log until the next
+  minute, which begins at the log's end; the run now goes on watching the settings through its minute.
+- **2026-11-22 (about 02:44-03:12 UTC)**, without that route: the domain controller and the users' devices
+  stood in for by jails on the LAN's bridge, the domain controller's sending logon events as NXLog CE
+  does. u1 and u2 mapped within 5 s; Gambling fetched in 5 s; the device's /32 in `dnsbl.json` 155 s
+  after the logon. u1's device got 0.0.0.0 for a name not asked before, u2's the real addresses, not from
+  Unbound's cache (229 and 666 ms). The fault above reproduced - the Intrusion Detection turned on in the
+  middle of a minute, u1's connection ran 39.8 s uncut - and with 839ed71 the same sequence was cut 1 s
+  after its start; through WAN to the name's real host, u1's connection was cut at 1 s and u2 got 6
+  answers of 6. Extended logging: cut at 2.3 s; the TLS log with JA4 alone: the warning, nothing cut. A
+  shared address: held by no one within 4 s, a 39.8 s connection uncut, out of `dnsbl.json` 23 s later.
+  What the firewall depends on, Lookup and the removal (rc 0 in 3 s) as on the XGS 3300.
+- **2026-11-29 (12:40-12:58 UTC)**, at this branch's last commit, with the same stand-ins: the lab's
+  install of 839ed71 removed by its own `uninstall.sh` (rc 0 in 3 s), the branch installed as an owner
+  installs it (rc 0 in 4 s, no package added, config.xml not saved). u1 and u2 mapped 3 s after their
+  logon events; Gambling kept in 5 s; the device's /32 in `dnsbl.json` 7 s after the policy's save,
+  loaded by Unbound 2 s later; u1's device got 0.0.0.0, u2's real answers; Unbound's memory from 52,136
+  to 132,132 KiB (+79,996), `dnsbl.json` up by 9,946,807 bytes. The Intrusion Detection on WAN and an
+  interface with no gateway: no warning in the settings, 22 TLS handshakes of 22 through WAN logged from
+  the WAN address, the tab's line that the users are seen after NAT, u1's connection through WAN not cut.
+- **Users on IPv6, 2026-11-29.** u1's device given a second, IPv6 address, and a logon event from it:
+  mapped 2 s after it, Held now 2; the policy for IPv6 in `dnsbl.json` with the /128 116 s after it, the
+  file from 9 to 17 MiB (+7,900,274 bytes), loaded by Unbound 45 s later. The device asking over IPv6:
+  0.0.0.0 for A, no address for AAAA. Unbound's memory from 132,132 to 214,756 KiB (+82,624; +162,620
+  against no policy); the tab's estimate 74 MiB a family, 149 MiB for both (190,360 entries). A rebuild:
+  `configctl unbound dnsbl` 1.54 s; by hand 2.71 s, 1.49 s of processor time, 202,052 KiB at its peak.
+
+On a plain OPNsense 26.7.7 in a virtual machine, 2026-11-20 (08:55-09:32 UTC), with nothing of os-xgs-npu
+and a stand-in domain controller: the install over 1.0.3 (the migration, the switch off, the tab's warning
+that User Identity is not installed), the policy (the /32 in `dnsbl.json` 108 s after the logon), the
+domain controllers' warning and its going with Query Forwarding, the cut by server name (2.0 s after the
+connection's start, its `blocklists-sni` line, the web GUI's connection kept, u2 uncut), extended logging
+and the TLS log's warning, a shared address, what the firewall depends on, and the removal - each passing
+once the lab's own script was right.
+
+Not tried on a firewall:
+
+- the domain's own client through the XGS 3300 and the XGS 136 since 839ed71, and the query times and
+  rebuild figures with the domain's DNS through the XGS 136: they need the route on the test PC that sends
+  the lab domain's traffic through the XGS 136, which the runs after 2026-11-20 did not have;
+- the cut dropped in hardware on the XGS 136: the stand-ins' traffic never crosses the coprocessor (0
+  flows in 14 readings over 27 s on 2026-11-29, and "0 connections dropped in hardware"); it was shown on
+  the XGS 3300;
+- users on IPv6 with a domain's own logons: the lab's test domain has no IPv6; the XGS 136's stand-in
+  took their place;
+- the page and its dialog looked at in a browser, in both languages and both themes: their text and data
+  were read from the installed page and its actions; and a browser on each device - the devices asked
+  with a resolver's query and a TLS client;
+- a removal by the package (`pkg delete`) with policies applied: `install/uninstall.sh` only;
+- the plain OPNsense since 839ed71: it ran on 2026-11-20 only.
 
 ## Installation
 
