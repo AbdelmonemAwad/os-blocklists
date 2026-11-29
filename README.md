@@ -219,9 +219,9 @@ Block lists in one place: addresses, DNS names, UT1's web categories - for every
     Lists tab shows it beside the others;
 - **DNS lists** - OPNsense keeps them itself, in Unbound DNS: Blocklists; the page shows them beside
   the others and links there;
-- **web categories** (since 2026-11-19, not yet on a firewall: [What is tested](#what-is-tested)) - the
-  categories of web sites of UT1, Université Toulouse 1 Capitole (its blacklists: gambling, phishing,
-  proxies, advertising and some sixty more), chosen on the **Web categories** tab and blocked by DNS:
+- **web categories** (since 2026-11-19, ~~not yet on a firewall~~ on an XGS 3300 and an XGS 136 the same
+  day: [What is tested](#what-is-tested)) - the categories of web sites of UT1, Université Toulouse 1
+  Capitole (its blacklists: gambling, phishing, proxies, advertising and some sixty more), chosen on the **Web categories** tab and blocked by DNS:
   - *Through OPNsense's own Unbound blocklist, the owner's settings untouched.* The plugin puts a
     handler, `blocklists_ut1.py`, beside OPNsense's own in `/usr/local/opnsense/scripts/unbound/blocklists/`,
     as Deciso's os-q-feeds-connector does with its own. OPNsense's `blocklists.py` (`configctl unbound
@@ -290,7 +290,8 @@ Block lists in one place: addresses, DNS names, UT1's web categories - for every
     plugin's is not.
   - *Without Unbound.* Where Unbound DNS is off, the tab says the categories have no effect; nothing
     breaks, and they apply once it is on.
-- **web policies by user** (since 2026-11-19, not yet on a firewall: [What is tested](#what-is-tested)) -
+- **web policies by user** (since 2026-11-19, ~~not yet on a firewall~~ on an XGS 3300, an XGS 136 and a
+  plain OPNsense since 2026-11-20: [What is tested](#what-is-tested)) -
   web categories blocked for the users of a policy rather than for every client, by DNS and by the server
   name their TLS clients ask for, on the **Web policies** tab, with **Web policies by user** on (off by
   default):
@@ -684,8 +685,9 @@ key, and the table and the inside rule with ThreatFox's addresses.
 Still not tested: the snapshot written only when its table changed, the log read a line at a time,
 the field refusing all but `t` fingerprints, the checks before the copy, and the removal.
 
-The web categories and the Lookup tab (2026-11-19) are tested by the checks only - not on a firewall,
-and not against UT1's server. `tools/test-categories.py` runs the handler against a copy of OPNsense
+The web categories and the Lookup tab (2026-11-19) are tested by the checks ~~only - not on a firewall,
+and not against UT1's server~~, and the same day on an XGS 3300 and an XGS 136 with the firewall's own
+fetch of UT1 (below). `tools/test-categories.py` runs the handler against a copy of OPNsense
 26.7.9's `BaseBlocklistHandler` and of the part of its `blocklists.py` and Unbound module that merges and
 matches the policies: one policy, wildcard entries, bare IPv4 lines, comments and blank lines left out,
 each name once, the exceptions anchored (`example.com` passes `www.example.com`, not
