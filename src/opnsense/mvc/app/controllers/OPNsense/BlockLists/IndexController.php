@@ -13,6 +13,9 @@ class IndexController extends \OPNsense\Base\IndexController
     {
         $this->view->generalForm = $this->getForm('general');
         $this->view->categoriesForm = $this->getForm('categories');
+        /* the web policies by user (2026-11-19): their switch, and the dialog of one policy */
+        $this->view->policiesForm = $this->getForm('policies');
+        $this->view->formDialogPolicy = $this->getForm('dialogPolicy');
         $this->view->pick('OPNsense/BlockLists/index');
     }
 }

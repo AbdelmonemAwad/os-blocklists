@@ -4,7 +4,8 @@
 -->
 <model>
     <mount>//OPNsense/BlockLists</mount>
-    <version>1.0.0</version>
+    <!-- 1.1.0 (2026-11-19): the web policies by user, Migrations/M1_1_0.php -->
+    <version>1.1.0</version>
     <description>Block lists</description>
     <items>
         <!--
@@ -146,6 +147,42 @@
                 <MaskPerItem>Y</MaskPerItem>
                 <ValidationMessage>An exception is a name such as example.com: letters, digits, hyphens and dots.</ValidationMessage>
             </exceptions>
+            <!--
+                The web policies by user (top-04, 2026-11-19): off by default. On, each enabled policy below
+                blocks its users from its categories by DNS (categories.py, through the handler) and by the
+                server name their TLS clients ask for (sni_cut.py). policies.py reads it by element name.
+            -->
+            <policies type="BooleanField">
+                <Required>Y</Required>
+                <Default>0</Default>
+            </policies>
         </general>
+        <!--
+            A web policy by user: os-useridentity's groups and users (its rows, by their uuid: UserIdentityField)
+            and UT1 categories (CategoryField, as the Web categories tab offers them - never adult). Read by
+            policies.py by element name, which takes only a uuid for a user and an id for a category, whatever
+            is written here. None by default.
+        -->
+        <policies>
+            <policy type="ArrayField">
+                <enabled type="BooleanField">
+                    <Required>Y</Required>
+                    <Default>1</Default>
+                </enabled>
+                <description type="DescriptionField">
+                    <Required>Y</Required>
+                </description>
+                <users type="OPNsense\BlockLists\FieldTypes\UserIdentityField">
+                    <Multiple>Y</Multiple>
+                    <Required>Y</Required>
+                    <ValidationMessage>Choose the groups and users of User Identity this policy is for.</ValidationMessage>
+                </users>
+                <categories type="OPNsense\BlockLists\FieldTypes\CategoryField">
+                    <Multiple>Y</Multiple>
+                    <Required>Y</Required>
+                    <ValidationMessage>Choose the web categories this policy blocks.</ValidationMessage>
+                </categories>
+            </policy>
+        </policies>
     </items>
 </model>

@@ -8,8 +8,9 @@ What the page shows, as one JSON object: each list this plugin owns with its ent
 rules blocked, the countries, the DNS block lists OPNsense's Unbound has, the cutting of open
 connections and of JA4 fingerprints, ThreatFox's fetch and whether an abuse.ch Auth-Key is saved (never
 the key), UT1's web categories - every one offered, what is chosen and applied, and why one is not
-(categories.page()) - what the IPS drops holds (ids_list.page()), and what os-xgs-npu does beside it
-where it is installed.
+(categories.page()) - what the IPS drops holds (ids_list.page()), the web policies by user
+(policies.page(): counts, never a user's name or address), and what os-xgs-npu does beside it where it is
+installed.
 
     status.py
 
@@ -28,6 +29,7 @@ import categories                                                        # noqa:
 import cut                                                               # noqa: E402
 import ids_list                                                          # noqa: E402
 import ja4_cut                                                           # noqa: E402
+import policies                                                          # noqa: E402
 
 CONFIG = '/conf/config.xml'
 PFCTL = '/sbin/pfctl'
@@ -162,6 +164,12 @@ def main():
     except Exception as e:      # the rest of the page is read all the same
         ids = {'error': 'what the IPS drops could not be read: %s' % e}
 
+    # the web policies by user (top-04, 2026-11-19): the Web policies tab's lines
+    try:
+        users = policies.page(root)
+    except Exception as e:      # the rest of the page is read all the same
+        users = {'error': 'the web policies could not be read: %s' % e}
+
     listed, problem, bad, _ = ja4_cut.settings()
     project_ja4 = [f for f in re.split(r'[\s,]+', root.findtext('OPNsense/XGS/general/cut_ja4') or '') if f]
     project_lists = [u for u in (root.findtext('OPNsense/XGS/general/cut_lists') or '').split(',') if u.strip()]
@@ -180,6 +188,7 @@ def main():
         'threatfox': threatfox,
         'categories': web,
         'ids': ids,
+        'policies': users,
         'project': {'installed': os.path.exists(PROJECT_CUT) or os.path.exists(PROJECT_JA4),
                     'lists_watched': len(project_lists), 'ja4_listed': len(project_ja4)},
     }))

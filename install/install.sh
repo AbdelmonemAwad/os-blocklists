@@ -54,6 +54,12 @@ service configd restart > /dev/null
 # PHP keeps them in its own temporary directory on 26.7 (/var/lib/php/tmp); /tmp is where they were
 rm -f /var/lib/php/tmp/opnsense_menu_cache.xml /var/lib/php/tmp/opnsense_acl_cache.json \
     /tmp/opnsense_menu_cache.xml /tmp/opnsense_acl_cache.json
+# The model's version steps (Migrations/), as pkg/post-install.sh runs them (since 2026-11-19: 1.1.0, the web
+# policies by user, writes their switch off where settings were saved before): config.xml is saved only
+# where a step ran.
+if [ -x /usr/local/opnsense/mvc/script/run_migrations.php ]; then
+    /usr/local/opnsense/mvc/script/run_migrations.php OPNsense/BlockLists > /dev/null || true
+fi
 # The fetch frequency the settings say, written into the plugin's own aliases already there - the step
 # pkg/post-install.sh runs, so an update by XGS: Updates or the self-update, which run this script,
 # takes it too (until 2026-11-17 only a package's did, and an XGS updated from XGS: Updates kept every

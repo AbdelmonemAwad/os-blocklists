@@ -26,6 +26,14 @@ client. Unbound reads the new dnsbl.json within 60 seconds, without a restart. T
 and the files, and runs configctl unbound dnsbl once a run, only when ACTIVE changed, or a rebuild is still
 owed (pending, or MARKER after an install).
 
+THE WEB POLICIES BY USER (2026-11-19, policies.py): the categories a policy names are fetched and kept as
+those for every client are, while "Web policies by user" is on; and ACTIVE's "users" holds, for each
+archive a policy blocks and the categories for every client do not, the addresses of the users the
+policies hold now - read from os-useridentity's map at each run, every five minutes, so a mapping reaches
+Unbound within about six minutes (a run, then Unbound's own minute). The handler gives Unbound a policy
+of those addresses for each archive and family. A change of them is a change of ACTIVE: one rebuild, as
+for a category.
+
 A REBUILD IS DONE WHEN DNSBL.JSON SAYS SO, not when configctl answers: configctl gives up on its socket
 after 120 s and answers 0 while blocklists.py goes on, and blocklists.py leaves at once, with nothing
 written, when another runs (its lock, CORE_LOCK); the configd action ends in || true either way. So the
@@ -34,6 +42,8 @@ policy into dnsbl.json whole), and this waits - RELOAD_TIMEOUT at the most - whi
 reads the policy's stamp there: the rebuild is done when it is the stamp of this ACTIVE and this handler
 (or, with nothing applied, when the policy is gone), and owed - tried at the next run - while it is not.
 A rebuild that began before ACTIVE was written and ends after it is so told from one that read it.
+Every policy the handler gives carries the stamp, and a rebuild is done only when all of them carry this
+one (their ids begin with POLICY_PREFIX).
 
 FETCHING: https://dsi.ut-capitole.fr/blacklists/download/<archive>.tar.gz over HTTPS with the server's
 certificate checked - a redirect followed only to HTTPS on the same host (SameHost), and each download
@@ -92,7 +102,8 @@ LOCK = os.path.join(STATE_DIR, 'lock')
 MARKER = os.path.join(STATE_DIR, 'rebuild')             # a rebuild owed by an install that found a run going
 EMPTY = {'categories': {}, 'exceptions': [], 'files': {}}   # ACTIVE with nothing applied, or none at all
 HANDLER = '/usr/local/opnsense/scripts/unbound/blocklists/blocklists_ut1.py'
-POLICY = 'f188da6c-137b-41dd-b504-fe5d96a73483'         # the handler's policy id, as it writes it
+POLICY_PREFIX = 'f188da6c-137b-41dd-b504-'              # the handler's policies' ids all begin so
+POLICY = POLICY_PREFIX + 'fe5d96a73483'                 # its policy for every client, as it writes it
 DNSBL = '/var/unbound/data/dnsbl.json'                  # what OPNsense's blocklists.py writes
 CORE_LOCK = '/tmp/unbound-download_blocklists.tmp'      # blocklists.py's lock, held while it runs
 TAIL = 4 << 20                  # bytes of dnsbl.json's end read first: its "config", the policies, is last
@@ -248,7 +259,8 @@ def catalogue(shipped=None, fetched=None):
 
 def settings(path=None):
     """What config.xml says, or None where it cannot be read: enabled, the categories chosen (as
-    written), the exceptions (checked, lowercased, each once) and the pace in hours."""
+    written), the exceptions (checked, lowercased, each once), the pace in hours, and the web policies
+    by user (policies.read()) with the tree they were read from (root)."""
     try:
         root = ET.parse(path or CONFIG).getroot()
     except (OSError, ET.ParseError):
@@ -258,13 +270,29 @@ def settings(path=None):
     def value(tag, default=''):
         return ((general.findtext(tag) if general is not None else None) or default).strip()
 
+    import policies     # here: policies.py imports this module
     return {
         'enabled': value('enabled', '1') == '1',
         'categories': [c for c in re.split(r'[\s,]+', value('categories')) if c],
         'exceptions': exceptions(value('exceptions')),
         'hours': REFRESH.get(value('refresh'), REFRESH[REFRESH_DEFAULT]),
         'unbound': (root.findtext('OPNsense/unboundplus/general/enabled') or '0').strip() == '1',
+        'policies': policies.read(root),
+        'root': root,
     }
+
+
+def by_policy(conf):
+    """The categories the web policies by user name, each once, in the order they are named: those of
+    the enabled rows that name a user or a group, while Block Lists and the policies are on."""
+    found = []
+    mine = (conf or {}).get('policies') or {}
+    if not mine.get('on'):
+        return found
+    for row in mine.get('rows') or []:
+        if row['enabled'] and row['users']:
+            found += [c for c in row['categories'] if c not in found]
+    return found
 
 
 def exceptions(text):
@@ -605,10 +633,11 @@ def fetch_catalogue(st, now):
 
 
 def expected():
-    """The stamp the handler gives its policy for what is applied now - SHA-256 of its source, a newline
-    and ACTIVE's bytes, as it computes it - or None where nothing is applied (it then gives no policy)."""
+    """The stamp the handler gives its policies for what is applied now - SHA-256 of its source, a newline
+    and ACTIVE's bytes, as it computes it - or None where nothing is applied (it then gives no policy):
+    no category for every client, and no user of a web policy."""
     active = load(ACTIVE, EMPTY)
-    if not isinstance(active, dict) or not active.get('categories'):
+    if not isinstance(active, dict) or not (active.get('categories') or active.get('users')):
         return None
     try:
         with open(HANDLER, 'rb') as handle:
@@ -654,10 +683,16 @@ def dnsbl_config(path=None):
     return config if isinstance(config, dict) else None
 
 
+def ours(config):
+    """The policies of this plugin's handler in dnsbl.json's "config": {id: policy} of those whose id
+    begins with POLICY_PREFIX - the one for every client and those of the web policies by user."""
+    return {pid: policy for pid, policy in (config or {}).items() if isinstance(pid, str) and pid.startswith(POLICY_PREFIX)}
+
+
 def written(stamp_now, since=None):
-    """Whether Unbound's data holds what is applied now: this plugin's policy with that stamp - or, with
-    nothing applied (None), no policy of its own. An empty dnsbl.json (no policy of anyone's holds a name)
-    counts only where it was written since the rebuild was asked for."""
+    """Whether Unbound's data holds what is applied now: this plugin's policies, every one with that
+    stamp - or, with nothing applied (None), no policy of its own. An empty dnsbl.json (no policy of
+    anyone's holds a name) counts only where it was written since the rebuild was asked for."""
     config = dnsbl_config()
     if config is None:
         return False
@@ -667,10 +702,10 @@ def written(stamp_now, since=None):
         except OSError:
             fresh = False
         return stamp_now is None or fresh
-    policy = config.get(POLICY)
+    mine = ours(config)
     if stamp_now is None:
-        return policy is None
-    return isinstance(policy, dict) and policy.get('stamp') == stamp_now
+        return not mine
+    return bool(mine) and all(isinstance(p, dict) and p.get('stamp') == stamp_now for p in mine.values())
 
 
 def held(path):
@@ -773,24 +808,28 @@ def run(now=None, apply=False):
         return {'run': now, 'message': english(status['message'])}
     entries = catalogue()
     chosen = conf['categories'] if conf['enabled'] else []
+    # the categories of the web policies by user too: fetched and kept as those for every client are
+    named = by_policy(conf)
+    asked = chosen + [cid for cid in named if cid not in chosen]
     # UT1's catalogue while a category is chosen: once a day; and where one chosen is in no catalogue -
     # one UT1's catalogue added, which went with /var in memory - at the page's Apply or within the hour,
     # so it is not refused for good
-    unknown = [cid for cid in chosen if ID.match(cid) and cid not in entries and cid not in REFUSED]
+    unknown = [cid for cid in asked if ID.match(cid) and cid not in entries and cid not in REFUSED]
     known = status['catalogue']
-    if chosen and (now >= max(known.get('checked', 0), known.get('tried', 0)) + CATALOGUE_EVERY or
-                   unknown and (apply or now >= known.get('tried', 0) + CATALOGUE_RETRY)):
+    if asked and (now >= max(known.get('checked', 0), known.get('tried', 0)) + CATALOGUE_EVERY or
+                  unknown and (apply or now >= known.get('tried', 0) + CATALOGUE_RETRY)):
         fetch_catalogue(known, now)
         entries = catalogue()
-    wanted, refused = {}, {}
-    for cid in chosen:
+    wanted, refused, everyone = {}, {}, {}
+    for cid in asked:
         entry = entries.get(cid)
         why = why_not(cid, entry)
         if why:
             refused[cid] = why
             continue
         wanted.setdefault(entry['archive'], []).append(cid)
-
+        if cid in chosen:
+            everyone.setdefault(entry['archive'], []).append(cid)
 
     pace = conf['hours'] * 3600
     outcomes = {}
@@ -822,17 +861,42 @@ def run(now=None, apply=False):
         except OSError:
             pass
 
-    applied = {cid: archive for archive, cids in wanted.items() if os.path.isfile(data_path(archive)) for cid in cids}
+    present = {archive for archive in wanted if os.path.isfile(data_path(archive))}
+    applied = {cid: archive for archive, cids in everyone.items() if archive in present for cid in cids}
+    # the web policies by user: the addresses of the users they hold now, for each archive they block that
+    # the categories for every client do not (policies.py); none where they are off or hold no one
+    # - at most policies.NETS addresses a policy: those left out (over) only the cut by server name holds
+    users, held, nobody, over, cap = {}, set(), None, 0, 0
+    if named:
+        import policies     # here: policies.py imports this module
+        resolved, nobody = policies.now_of(conf['policies'], conf.get('root'), now)
+        users, over = policies.unbound_users(resolved, entries, set(applied.values()), present)
+        held, cap = {net for item in users.values() for nets in item['nets'].values() for net in nets}, policies.NETS
+    files = sorted(set(applied.values()) | set(users))
     # each file's SHA-256 in ACTIVE too: a changed copy changes ACTIVE, and so the stamp of the rebuild
-    active = {'categories': dict(sorted(applied.items())), 'exceptions': conf['exceptions'] if applied else [],
-              'files': {a: str(status['archives'].get(a, {}).get('sha256') or '') for a in sorted(set(applied.values()))}}
+    active = {'categories': dict(sorted(applied.items())), 'exceptions': conf['exceptions'] if files else [],
+              'files': {a: str(status['archives'].get(a, {}).get('sha256') or '') for a in files}}
+    if users:
+        active['users'] = users
     # no ACTIVE is none applied: a firewall where nothing was ever chosen gets no file and no rebuild
-    need = load(ACTIVE, EMPTY) != active
+    before_users = load(ACTIVE, EMPTY)
+    need = before_users != active
     if need:
         save(ACTIVE, active)
+    # what the page says of the policies' DNS part: written only when it changes, as the rest of STATUS
+    was = status.get('policies') if isinstance(status.get('policies'), dict) else {}
+    mine = {'addresses': len(held), 'archives': sorted(users), 'problem': nobody if named else None,
+            'categories': sorted(cid for cid in named if entries.get(cid) and entries[cid]['archive'] in present),
+            'over': over, 'cap': cap}
+    if (before_users.get('users') if isinstance(before_users, dict) else None) != (users or None) or not was:
+        mine['changed'] = now
+    else:
+        mine['changed'] = was.get('changed', now)
+    if named or was:
+        status['policies'] = mine
     owed = os.path.exists(MARKER)
     need = need or owed or status['reload'].get('pending')
-    if need and applied and not os.path.isfile(HANDLER):
+    if need and (applied or users) and not os.path.isfile(HANDLER):
         need = False        # nothing to rebuild with: the line says the handler is missing
     if need:
         done, error = reload_unbound(expected())
@@ -841,7 +905,9 @@ def run(now=None, apply=False):
             status['reload']['error'] = error
             say(english(error))
         else:
-            say('Unbound\'s blocklist rebuilt: %d categories applied' % len(applied))
+            say('Unbound\'s blocklist rebuilt: %d categories applied%s' % (
+                len(applied), ', %d addresses of the web policies by user for %d archives' % (len(held), len(users))
+                if users else ''))
             if owed:
                 try:
                     os.unlink(MARKER)
@@ -861,11 +927,13 @@ def run(now=None, apply=False):
         parts.append(T('no category applied yet'))
     else:
         parts.append(T('no category chosen'))
+    if named:
+        parts.append(T('%s categories kept for the web policies by user', len(mine['categories'])))
     for cid, why in sorted(refused.items()):
         parts.append(T('%s not taken: %s', cid[:64], why))
-    if applied and not conf['unbound']:
+    if (applied or users) and not conf['unbound']:
         parts.append(T('Unbound DNS is off: the categories have no effect until it is the resolver'))
-    if applied and not os.path.isfile(HANDLER):
+    if (applied or users) and not os.path.isfile(HANDLER):
         parts.append(T('the Unbound handler of the plugin is missing: install the plugin again'))
     if status['reload'].get('error'):
         parts.append(status['reload']['error'])
@@ -873,7 +941,7 @@ def run(now=None, apply=False):
     if json.dumps(status, sort_keys=True) != before:
         save(STATUS, status)
     return {'run': now, 'fetched': outcomes, 'applied': sorted(applied), 'removed': removed,
-            'refused': {cid: english(why) for cid, why in refused.items()},
+            'refused': {cid: english(why) for cid, why in refused.items()}, 'users': len(held),
             'reloaded': bool(need) and not status['reload'].get('pending'), 'message': english(status['message'])}
 
 
@@ -891,13 +959,15 @@ def installed():
     handler just put in place is the one Unbound's data comes from - its stamp holds its source; nothing
     else. Where it cannot be done now, it is owed to the next run (MARKER)."""
     active = load(ACTIVE, {})
-    if not isinstance(active, dict) or not active.get('categories'):
+    if not isinstance(active, dict) or not (active.get('categories') or active.get('users')):
         return {'message': "no category applied: Unbound's blocklist left as it is"}
     done, error = reload_unbound(expected())
     if not done:
         owe()
         return {'message': english(error) + ' (owed to the next run)'}
-    return {'message': "Unbound's blocklist holds the %d categories applied" % len(active['categories'])}
+    return {'message': "Unbound's blocklist holds the %d categories applied%s" % (
+        len(active.get('categories') or {}),
+        ' and the web policies by user' if active.get('users') else '')}
 
 
 def busy():
@@ -909,27 +979,35 @@ def page(conf, entries=None, status=None):
     """The Categories tab's rows and line, from config.xml's settings (conf, settings()) and the last
     run's STATUS: every category offered, chosen or not, with its names - those of the copy kept where
     there is one, else the catalogue's count - and the memory they would take in Unbound, an estimate
-    at about bytes_per_name a name (categories.json); and why one cannot be chosen."""
+    at about bytes_per_name a name (categories.json); and why one cannot be chosen. A category a web policy
+    by user names (and none for every client) is marked policy, with its state too. users: what the
+    policies give Unbound - their addresses, and the entries their policies hold (a name once for each
+    family of address that has users), with the memory those would take, an estimate at the same bytes a
+    name though an entry of a name held already takes less (not measured)."""
     entries = catalogue() if entries is None else entries
     status = load(STATUS, {}) if status is None else status
     status = status if isinstance(status, dict) else {}
     archives = status.get('archives') if isinstance(status.get('archives'), dict) else {}
     applied = set(status.get('applied') or [])
+    mine = status.get('policies') if isinstance(status.get('policies'), dict) else {}
     meta = load(SHIPPED, {})
     per_name = meta.get('bytes_per_name') if isinstance(meta, dict) else None
     per_name = per_name if isinstance(per_name, int) and per_name > 0 else 820
     chosen = set((conf or {}).get('categories') or [])
+    named = set(by_policy(conf))
     rows = []
     for cid, entry in sorted(entries.items()):
         st = archives.get(entry['archive']) if isinstance(archives.get(entry['archive']), dict) else {}
         names = st.get('names') if st.get('fetched') else entry['names']
+        wanted = (cid in chosen or cid in named) and not entry['refused']
         rows.append({
             'id': cid, 'name': entry['name'], 'description': entry['description'], 'use': entry['use'],
             'names': names, 'counted': bool(st.get('fetched')), 'approximate': entry['approximate'] and not st.get('fetched'),
             'memory': names * per_name if isinstance(names, int) else None,
             'refused': data_text(entry['refused']) if entry['refused'] else '',
             'chosen': cid in chosen, 'applied': cid in applied,
-            'state': (st.get('message') or [T('not fetched yet')]) if cid in chosen and not entry['refused'] else '',
+            'policy': cid in named and cid not in chosen,
+            'state': (st.get('message') or [T('not fetched yet')]) if wanted else '',
             # name and description are msgids of categories.json where it holds the category
             'shipped': entry['source'] == 'shipped',
         })
@@ -938,6 +1016,14 @@ def page(conf, entries=None, status=None):
         archive = entries.get(cid, {}).get('archive', cid)
         st = archives.get(archive) if isinstance(archives.get(archive), dict) else {}
         held[archive] = st.get('names') or 0
+    # the web policies by user, as the last run gave them to Unbound
+    active = load(ACTIVE, EMPTY)
+    given = active.get('users') if isinstance(active, dict) and isinstance(active.get('users'), dict) else {}
+    their = 0
+    for archive, item in given.items():
+        st = archives.get(archive) if isinstance(archives.get(archive), dict) else {}
+        families = len([f for f, nets in ((item.get('nets') or {}).items() if isinstance(item, dict) else []) if nets])
+        their += (st.get('names') or 0) * families
     return {
         'rows': rows, 'chosen': sorted(chosen), 'applied': sorted(applied),
         'refused': status.get('refused') if isinstance(status.get('refused'), dict) else {},  # cid: T()
@@ -945,6 +1031,13 @@ def page(conf, entries=None, status=None):
         'names': sum(held.values()), 'memory': sum(held.values()) * per_name, 'bytes_per_name': per_name,
         'message': status.get('message') if isinstance(status.get('message'), list) else [], 'busy': busy(),
         'unbound': bool((conf or {}).get('unbound')), 'handler': os.path.isfile(HANDLER),
+        'users': {'addresses': mine.get('addresses') or 0, 'entries': their, 'memory': their * per_name,
+                  'changed': stamp(mine['changed']) if isinstance(mine.get('changed'), int) else '',
+                  'categories': mine.get('categories') or [], 'problem': mine.get('problem') or '',
+                  'pending': bool((status.get('reload') or {}).get('pending')),
+                  # addresses left out of Unbound's policies over their cap: the cut by server name alone
+                  'over': mine.get('over') if isinstance(mine.get('over'), int) else 0,
+                  'cap': mine.get('cap') if isinstance(mine.get('cap'), int) else 0},
     }
 
 
@@ -967,7 +1060,7 @@ def main(argv):
             # where no category was ever applied, and none is chosen now: nothing made - no folder, no
             # lock, no state - and no one contacted
             conf = settings() if mode != 'installed' else None
-            if not (conf and conf['enabled'] and conf['categories']):
+            if not (conf and conf['enabled'] and (conf['categories'] or by_policy(conf))):
                 if mode == 'installed':
                     print("Block Lists: web categories: no category applied: Unbound's blocklist left as it is")
                 else:

@@ -1,0 +1,12 @@
+<!--
+    SPDX-License-Identifier: BSD-2-Clause
+    Copyright (c) 2026 Abdelmonem Awad <eg2@live.com>
+-->
+<form>
+    <field>
+        <id>blocklists.general.policies</id>
+        <label>Web policies by user</label>
+        <type>checkbox</type>
+        <help>Block the users of each policy below from its web categories, by who they are rather than by their address: their addresses are those User Identity (os-useridentity) maps to them now, from the logons its domain controllers saw. By DNS, through the Unbound blocklist of OPNsense itself - a policy of this plugin's for their addresses, ahead of the policy for every client, which holds only a client that asks Unbound itself: a domain member that asks its domain controllers for DNS is not filtered by it (the line under By DNS says what to do) - and by the server name their TLS clients ask for, read from the TLS log of the Intrusion Detection: a connection to a name of a category blocked for its user is cut within seconds. An address User Identity maps to a single user now, through a group or a user switched on there, is held as that user's, with all that reaches the firewall from it - the devices behind a router or NAT inside the network, the clients of a proxy or of a DNS forwarder: put such machines in Never map of User Identity. Never one it marks shared, nor the firewall's own or one it depends on: its gateways, DNS servers and VPN peers. The exceptions of the Web categories tab apply here too. Off by default; off, or Block Lists off, nothing of it applies.</help>
+    </field>
+</form>

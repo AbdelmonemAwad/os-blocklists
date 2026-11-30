@@ -1178,8 +1178,11 @@ def catalogue_tests():
           'categories.json: malware is phishing\'s archive at UT1, the same names')
     check(categories.REFUSED.keys() == {'adult'}, 'categories.py: adult refused in the code too')
     handler = open(HANDLER, encoding='utf-8').read()
-    check("POLICY = '%s'" % categories.POLICY in handler and "REFUSED = {'adult'}" in handler,
-          'the handler: the policy id categories.py and the Lookup tab know, and adult refused')
+    check("POLICY_PREFIX = '%s'" % categories.POLICY_PREFIX in handler
+          and "POLICY = POLICY_PREFIX + '%s'" % categories.POLICY[len(categories.POLICY_PREFIX):] in handler
+          and categories.POLICY.startswith(categories.POLICY_PREFIX) and "REFUSED = {'adult'}" in handler,
+          'the handler: the policy id, and the prefix every id of its policies begins with, as categories.py and '
+          'the Lookup tab know them; and adult refused')
     check("const REFUSED = ['adult'];" in open(os.path.join(SRC, 'opnsense', 'mvc', 'app', 'models', 'OPNsense', 'BlockLists',
                                                          'FieldTypes', 'CategoryField.php'), encoding='utf-8').read(),
           'the model: adult never offered')
@@ -1196,7 +1199,9 @@ def config_tests():
           'model: categories, the plugin\'s CategoryField, several, empty by default (nothing to migrate)')
     check(general.find('exceptions').get('type') == 'CSVListField' and general.find('exceptions/MaskPerItem').text == 'Y'
           and general.find('exceptions/Default') is None, 'model: exceptions, a list of names, each masked, empty by default')
-    check(model.find('version').text == '1.0.0', 'model: its version as it was - no migration needed')
+    check(model.find('version').text == '1.1.0' and os.path.isfile(os.path.join(root, 'mvc', 'app', 'models', 'OPNsense', 'BlockLists',
+                                                                                'Migrations', 'M1_1_0.php')),
+          'model: version 1.1.0 since the web policies by user (2026-11-19), with its migration')
     form = ET.parse(os.path.join(root, 'mvc', 'app', 'controllers', 'OPNsense', 'BlockLists', 'forms', 'categories.xml')).getroot()
     ids = [f.findtext('id') for f in form.findall('field')]
     check(ids == ['blocklists.general.categories', 'blocklists.general.exceptions'], 'form: the two fields, %r' % ids)
@@ -1238,9 +1243,10 @@ def config_tests():
           'installers: the handler in place, Unbound rebuilt where categories are applied')
     for name in ('install/uninstall.sh', 'pkg/post-deinstall.sh'):
         text = open(os.path.join(ROOT, name), encoding='utf-8').read()
-        check(categories.POLICY in text and 'configctl unbound dnsbl' in text
+        check('"' + categories.POLICY_PREFIX in text and 'configctl unbound dnsbl' in text
               and '/usr/local/opnsense/scripts/unbound/blocklists/__pycache__/blocklists_ut1.' in text,
-              '%s: the handler\'s compiled copy removed, Unbound rebuilt while it holds the policy' % name)
+              '%s: the handler\'s compiled copy removed, Unbound rebuilt while it holds a policy of the plugin\'s '
+              '(their ids all begin with the prefix)' % name)
     check('/usr/local/opnsense/scripts/unbound/blocklists/blocklists_ut1.py' in open(os.path.join(ROOT, 'install', 'uninstall.sh')).read(),
           'install/uninstall.sh: the handler removed by its own path')
     with open(HANDLER, encoding='utf-8') as fh:

@@ -23,10 +23,18 @@
 # Every five minutes: UT1's web categories (categories.py, 2026-11-19), where one is chosen - each checked
 # with UT1 as often as "Fetch the lists" says, with If-Modified-Since, so an unchanged one costs a 304 and
 # nothing else; a changed one unpacked, and Unbound's blocklist rebuilt once. With none chosen and none
-# kept it reads config.xml and exits, and contacts no one.
+# kept it reads config.xml and exits, and contacts no one. Where web policies by user are on, the same run
+# gives Unbound the addresses of the users they hold now, from os-useridentity's map: a mapping reaches
+# Unbound's blocklist within about six minutes, a rebuild only when those addresses changed.
+#
+# Every minute, through the minute: the web policies by user's cut by server name (sni_cut.py, top-04,
+# 2026-11-19) - the Intrusion Detection's TLS log read every two seconds, and a user's connection cut where a
+# policy blocks the name it asks for. Off, or the TLS log without the server name, it reads config.xml and
+# exits; never turned on, it makes nothing.
 
 * * * * * root /usr/local/opnsense/scripts/blocklists/cut.py > /dev/null 2>&1
 * * * * * root /usr/local/opnsense/scripts/blocklists/ja4_cut.py --for 58 > /dev/null 2>&1
 */5 * * * * root /usr/local/opnsense/scripts/blocklists/threatfox.py > /dev/null 2>&1
 */5 * * * * root /usr/local/opnsense/scripts/blocklists/categories.py > /dev/null 2>&1
 * * * * * root /usr/local/opnsense/scripts/blocklists/ids_list.py --for 58 > /dev/null 2>&1
+* * * * * root /usr/local/opnsense/scripts/blocklists/sni_cut.py --for 58 > /dev/null 2>&1

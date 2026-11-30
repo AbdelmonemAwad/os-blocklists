@@ -5,7 +5,7 @@
 <acl>
     <page-firewall-blocklists>
         <name>Firewall: Block Lists</name>
-        <description>Allow access to the block lists: choosing lists and countries, the firewall aliases and rules they make, and cutting connections</description>
+        <description>Allow access to the block lists: choosing lists, countries, web categories and web policies by user - which name the groups and users of User Identity and show how many addresses each policy holds now, so whether its users are logged on - the firewall aliases and rules they make, and cutting connections</description>
         <patterns>
             <pattern>ui/blocklists/*</pattern>
             <pattern>api/blocklists/*</pattern>
