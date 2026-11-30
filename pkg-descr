@@ -10,6 +10,12 @@ address are cut, and on a Sophos XGS taken out of the coprocessor.
 Plugin Changelog
 ================
 
+1.0.5
+
+* Phase 4: web policies by user and group: UT1's web categories
+  blocked only for the users and groups os-useridentity names, by DNS
+  and by the server name their TLS clients ask for; off by default
+
 1.0.4
 
 * Phase 2: web categories from UT1 through Unbound's own blocklist, and a
