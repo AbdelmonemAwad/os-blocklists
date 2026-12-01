@@ -14,6 +14,10 @@ rm -f /usr/local/etc/cron.d/blocklists
 # files went (2026-10-29). The bracket keeps the pattern from matching a shell that carries this text.
 /bin/pkill -f '/usr/local/opnsense/scripts/[b]locklists/' 2> /dev/null || true
 rm -f /usr/local/etc/inc/plugins.inc.d/blocklists.inc
+# The self-check's hooks and its line in OPNsense's status (2026-12-01), in OPNsense's own folders: by their
+# own names. Its record, which says what it switched off, goes with /var/db/os-blocklists below.
+rm -f /usr/local/etc/rc.syshook.d/start/50-blocklists /usr/local/etc/rc.syshook.d/update/50-blocklists \
+    /usr/local/opnsense/mvc/app/library/OPNsense/System/Status/BlockListsStatus.php
 rm -rf /usr/local/share/os-blocklists
 rm -f /usr/local/opnsense/service/conf/actions.d/actions_blocklists.conf
 rm -rf /usr/local/opnsense/scripts/blocklists
