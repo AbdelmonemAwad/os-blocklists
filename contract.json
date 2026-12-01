@@ -106,6 +106,18 @@
     "OPNsense/unboundplus/dots/dot",
     "OPNsense/unboundplus/general/enabled"
   ],
+  "texts": {
+    "/usr/local/opnsense/scripts/unbound/blocklists/__init__.py": [
+      "class BaseBlocklistHandler:",
+      "def __init__(self, config=None):",
+      "self.priority = 0",
+      "def _load_config(self):",
+      "def get_policies(self):",
+      "def blocklists_iter(self):",
+      "issubclass(cls, BaseBlocklistHandler)",
+      "handlers.sort(key=lambda h: h.priority)"
+    ]
+  },
   "unchecked": {
     "/usr/local/opnsense/mvc/app/models/OPNsense/XGS/Menu/Menu.xml": "os-xgs-npu's",
     "/usr/local/opnsense/scripts/useridentity": "os-useridentity's",
@@ -123,5 +135,5 @@
     "config.xml system/ssh": "a section of config.xml that no model of OPNsense's declares at this release: read by its name",
     "config.xml system/webgui": "a section of config.xml that no model of OPNsense's declares at this release: read by its name"
   },
-  "notes": "scripts/unbound/blocklists/blocklists_ut1.py is a handler of Unbound's own blocklist script: it extends BaseBlocklistHandler of scripts/unbound/blocklists/__init__.py and gives get_policies() and blocklists_iter(), which a Python class's methods are not checked for here."
+  "notes": "scripts/unbound/blocklists/blocklists_ut1.py is a handler of Unbound's own blocklist script: it extends BaseBlocklistHandler of scripts/unbound/blocklists/__init__.py, gives _load_config(), get_policies() and blocklists_iter(), and is found and ordered by the parser's _register_handlers(). A Python class's methods are not checked as a PHP class's are: texts holds the lines of __init__.py it relies on, word for word."
 }
