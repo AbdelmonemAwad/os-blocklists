@@ -1,0 +1,127 @@
+{
+  "contract": 1,
+  "plugin": "os-blocklists",
+  "scanned": "26.7.10",
+  "files": [
+    "/usr/local/etc/rc.configure_plugins",
+    "/usr/local/etc/rc.d/configd",
+    "/usr/local/opnsense/mvc/app/views/layout_partials/base_dialog.volt",
+    "/usr/local/opnsense/mvc/app/views/layout_partials/base_form.volt",
+    "/usr/local/opnsense/mvc/script/load_phalcon.php",
+    "/usr/local/opnsense/mvc/script/run_migrations.php",
+    "/usr/local/opnsense/scripts/firmware/register.php",
+    "/usr/local/opnsense/scripts/unbound/blocklists/__init__.py"
+  ],
+  "runtime": [
+    "/usr/local/sbin/configctl",
+    "/var/log/suricata/eve.json",
+    "/var/unbound/data/dnsbl.json"
+  ],
+  "classes": {
+    "OPNsense\\Base\\ApiControllerBase": [
+      "searchRecordsetBase"
+    ],
+    "OPNsense\\Base\\ApiMutableModelControllerBase": [
+      "addBase",
+      "delBase",
+      "getBase",
+      "searchBase",
+      "setBase",
+      "throwReadOnly",
+      "toggleBase"
+    ],
+    "OPNsense\\Base\\BaseModel": [],
+    "OPNsense\\Base\\BaseModelMigration": [
+      "run"
+    ],
+    "OPNsense\\Base\\FieldTypes\\ArrayField": [],
+    "OPNsense\\Base\\FieldTypes\\BaseListField": [
+      "actionPostLoadingEvent"
+    ],
+    "OPNsense\\Base\\FieldTypes\\BooleanField": [],
+    "OPNsense\\Base\\FieldTypes\\CSVListField": [],
+    "OPNsense\\Base\\FieldTypes\\CountryField": [],
+    "OPNsense\\Base\\FieldTypes\\DescriptionField": [],
+    "OPNsense\\Base\\FieldTypes\\IntegerField": [],
+    "OPNsense\\Base\\FieldTypes\\OptionField": [],
+    "OPNsense\\Base\\FieldTypes\\TextField": [],
+    "OPNsense\\Base\\FieldTypes\\UpdateOnlyTextField": [],
+    "OPNsense\\Base\\IndexController": [
+      "getForm",
+      "indexAction"
+    ],
+    "OPNsense\\Core\\Backend": [
+      "configdRun",
+      "configdpRun"
+    ],
+    "OPNsense\\Core\\Config": [
+      "getInstance",
+      "object",
+      "save"
+    ],
+    "OPNsense\\Firewall\\Alias": [
+      "getByName",
+      "performValidation",
+      "serializeToConfig"
+    ],
+    "OPNsense\\Firewall\\Plugin": [
+      "getGateways",
+      "getInterfaceMapping",
+      "registerFilterRule"
+    ]
+  },
+  "functions": [
+    "is_ipaddrv4",
+    "is_ipaddrv6"
+  ],
+  "hooks": [
+    "firewall"
+  ],
+  "configd": [
+    "filter refresh_aliases",
+    "filter reload",
+    "filter reload skip_alias",
+    "template reload OPNsense/Filter",
+    "unbound dnsbl"
+  ],
+  "templates": [
+    "OPNsense/Filter"
+  ],
+  "javascript": [
+    "UIBootgrid",
+    "ajaxCall",
+    "ajaxGet",
+    "bootgrid",
+    "mapDataToFormUI",
+    "saveFormToEndpoint"
+  ],
+  "config": [
+    "OPNsense/Firewall/Alias/aliases/alias",
+    "OPNsense/Firewall/Alias/geoip/url",
+    "OPNsense/IDS/general",
+    "OPNsense/IDS/general/eveLog/tls/custom",
+    "OPNsense/IDS/general/eveLog/tls/enable",
+    "OPNsense/unboundplus",
+    "OPNsense/unboundplus/dnsbl/blocklist",
+    "OPNsense/unboundplus/dots/dot",
+    "OPNsense/unboundplus/general/enabled"
+  ],
+  "unchecked": {
+    "/usr/local/opnsense/mvc/app/models/OPNsense/XGS/Menu/Menu.xml": "os-xgs-npu's",
+    "/usr/local/opnsense/scripts/useridentity": "os-useridentity's",
+    "/usr/local/opnsense/scripts/xgs/hwdrop.py": "os-xgs-npu's",
+    "/usr/local/opnsense/scripts/xgs/ja4_cut.py": "os-xgs-npu's",
+    "/usr/local/opnsense/scripts/xgs/lists_cut.py": "os-xgs-npu's",
+    "/var/db/os-useridentity": "os-useridentity's",
+    "/var/db/os-useridentity/map.json": "os-useridentity's",
+    "/var/lib/php/tmp/opnsense_acl_cache.json": "OPNsense's ACL cache: core's ACL.php names it in PHP's tempDir at run time. Removed so that this plugin's pages are allowed at once",
+    "/var/lib/php/tmp/opnsense_menu_cache.xml": "OPNsense's menu cache: core's MenuSystem.php names it in PHP's tempDir at run time. Removed so that the menu is read again with this plugin's entries",
+    "config.xml OPNsense/UserIdentity/general": "os-useridentity's model",
+    "config.xml OPNsense/XGS/general": "os-xgs-npu's model",
+    "config.xml interfaces": "a section of config.xml that no model of OPNsense's declares at this release: read by its name",
+    "config.xml system/dnsserver": "a section of config.xml that no model of OPNsense's declares at this release: read by its name",
+    "config.xml system/ssh": "a section of config.xml that no model of OPNsense's declares at this release: read by its name",
+    "config.xml system/webgui": "a section of config.xml that no model of OPNsense's declares at this release: read by its name"
+  },
+  "notes": "scripts/unbound/blocklists/blocklists_ut1.py is a handler of Unbound's own blocklist script: it extends BaseBlocklistHandler of scripts/unbound/blocklists/__init__.py and gives get_policies() and blocklists_iter(), which a Python class's methods are not checked for here."
+}
