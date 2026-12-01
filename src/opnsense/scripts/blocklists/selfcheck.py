@@ -45,6 +45,7 @@ SAFE MODE. A part with a failed check is switched off, and only that part - the 
               the table is emptied now;
   categories  the Unbound handler gives nothing and categories.py fetches nothing (both read RECORD), and
               Unbound's blocklist is rebuilt now without the plugin's policy - the owner's own lists as before.
+A part found off again by a later run is switched off again where something of it is left (residue()).
 RECORD (/var/db/os-blocklists/selfcheck.json) keeps the last run - when, after what, OPNsense's version and
 the plugin's, every check - and "off", each part switched off with when, by which checks, on which version.
 OPNsense's status (the bell in its header) says which parts are off (BlockListsStatus.php, which reads
@@ -456,6 +457,27 @@ def switch(part, now_off):
         log(syslog.LOG_ERR, '%s not switched %s now: %s' % (PARTS[part], 'off' if now_off else 'on', e))
 
 
+RULES = '/tmp/rules.debug'          # the rules the last filter reload gave pf (filter.inc)
+
+
+def residue(part):
+    """Whether a part that is off still acts: a rule of the plugin's in what pf was given, an address in
+    blocklists_ids, a policy of the plugin's in Unbound's blocklist. Switching it off may not have taken -
+    a filter reload or a rebuild of Unbound's blocklist that failed or was cut short - so every run that
+    finds the part off looks again, and switches it off again where something is left."""
+    if part == 'rules':
+        try:
+            with open(RULES, encoding='utf-8', errors='replace') as handle:
+                return any('# Block Lists: blocklists_' in line and not line.lstrip().startswith('#') for line in handle)
+        except OSError:
+            return False
+    if part == 'ids':
+        return bool(ids_list.table_now())
+    if part == 'categories':
+        return bool(categories.ours(categories.dnsbl_config() or {}))
+    return False
+
+
 def version(path):
     data = load(path, {})
     return str(data.get('product_version') or '') if isinstance(data, dict) else ''
@@ -481,10 +503,11 @@ def selfcheck(after, now=None):
               'checks': results, 'off': off}
     # first the record, which the rules hook, ids_list.py and the Unbound handler read; then each change
     save(safemode.RECORD, record)
-    for part in entered:
-        switch(part, True)
-    for part in left:
-        switch(part, False)
+    for part in PARTS:
+        if part in entered or (part in off and residue(part)):
+            switch(part, True)
+        elif part in left:
+            switch(part, False)
     for r in results:
         if r['ok']:
             continue

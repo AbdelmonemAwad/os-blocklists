@@ -289,7 +289,7 @@ def test_decide():
     check(off6['ids']['since'] == 600, 'decide: a record of a part not as written - taken as new')
 
 
-STUBBED = ('switch', 'log', 'version', 'plugin_version', 'from_php')
+STUBBED = ('switch', 'log', 'version', 'plugin_version', 'from_php', 'residue')
 
 
 def test_selfcheck(tmp):
@@ -313,6 +313,8 @@ def stubbed_selfcheck(tmp):
            {'id': 'rules-render', 'part': 'rules', 'ok': True, 'reason': ''},
            {'id': 'model', 'part': None, 'ok': True, 'reason': ''}]
     selfcheck.from_php = lambda: [dict(r) for r in php]
+    left_over = set()
+    selfcheck.residue = lambda part: part in left_over
     state = {'states': 'pfctl -ss -vv: 3 states not read', 'files': 'not there: /usr/local/sbin/configctl'}
 
     def stops():
@@ -342,6 +344,13 @@ def stubbed_selfcheck(tmp):
     selfcheck.selfcheck('boot', now=2000)
     check(calls == [] and safemode.off('ids')['since'] == 1000, 'selfcheck: still failing - nothing switched again, since kept')
     check(len([m for p, m in lines if p == selfcheck.syslog.LOG_ERR]) == 2, 'selfcheck: still failing - its error lines again')
+    # still off, and something of it left (a filter reload or a rebuild that did not take): switched off again
+    calls.clear()
+    left_over.add('categories')
+    selfcheck.selfcheck('boot', now=2500)
+    check(calls == [('categories', True)], 'selfcheck: still off with something of it left - switched off again: %r' % (calls,))
+    check(safemode.off('categories')['since'] == 1000, 'selfcheck: switched off again - since kept')
+    left_over.clear()
     # mended: back on, said
     calls.clear()
     lines.clear()
@@ -583,6 +592,28 @@ def test_checks(tmp):
     check(selfcheck.tables() == '', 'tables: the rules switched off - not looked for')
     os.unlink(safemode.RECORD)
     selfcheck.run = real_run
+
+    # residue: what is left of a part that is off
+    selfcheck.RULES = os.path.join(tmp, 'rules.debug')
+    write(selfcheck.RULES, '# [prio: 1]\n'
+          '# block in quick on ##x## inet from {any} to {<blocklists_dead>} label "1" # Block Lists: blocklists_dead from inside\n'
+          'pass in quick on igb1 inet from {any} to {any} label "2" # another plugin\n')
+    check(not selfcheck.residue('rules'), "residue: only a commented-out rule of the plugin's - nothing left")
+    with open(selfcheck.RULES, 'a') as fh:
+        fh.write('block in quick inet from {<blocklists_feodo>} to {any} label "3" # Block Lists: blocklists_feodo in\n')
+    check(selfcheck.residue('rules'), "residue: a rule of the plugin's still in what pf was given")
+    os.unlink(selfcheck.RULES)
+    check(not selfcheck.residue('rules'), 'residue: no rules.debug - nothing to tell')
+    table_now, dnsbl_config = ids_list.table_now, categories.dnsbl_config
+    ids_list.table_now = lambda: {'198.51.100.7'}
+    check(selfcheck.residue('ids'), 'residue: an address left in blocklists_ids')
+    ids_list.table_now = lambda: set()
+    check(not selfcheck.residue('ids'), 'residue: blocklists_ids empty')
+    categories.dnsbl_config = lambda path=None: {'general': {}, categories.POLICY: {'id': categories.POLICY}}
+    check(selfcheck.residue('categories'), "residue: the plugin's policy still in Unbound's blocklist")
+    categories.dnsbl_config = lambda path=None: None
+    check(not selfcheck.residue('categories'), "residue: Unbound's blocklist not read - nothing to tell")
+    ids_list.table_now, categories.dnsbl_config = table_now, dnsbl_config
 
     # files
     selfcheck.FILES = (os.path.join(tmp, 'IDS.xml.none'), config)
