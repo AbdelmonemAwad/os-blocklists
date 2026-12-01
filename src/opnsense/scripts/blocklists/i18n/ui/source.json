@@ -310,7 +310,7 @@
  "pfctl did not fill the table: %s",
  "saved - leave empty to keep it",
  "stopped: %s",
- "switched off by the self-check: something it relies on in OPNsense changed. It is switched on again when a later check passes, at the next boot or update.",
+ "switched off by the self-check: something it relies on in OPNsense changed. It is switched on again when a later check passes: every hour, and at the next boot or update.",
  "the IPv4 TLS lines read come only from the firewall's own address: the Intrusion Detection sees the users after NAT, so none of their IPv4 connections is cut by server name - add the interfaces they are on to its Interfaces",
  "the Intrusion Detection does not log TLS (Enable eve TLS logging): no server name is read",
  "the Intrusion Detection is in IDS mode, which drops nothing: nothing is entered",

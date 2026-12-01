@@ -119,7 +119,11 @@ function blocklists_inside(Plugin $fw)
  * registers none until a later run finds them right again. The lists' aliases stay, and block nothing.
  * Should a call of OPNsense's fail all the same - an update that changed it, before the self-check ran -
  * the error is logged and the reload goes on without these rules: uncaught, it stopped the whole filter
- * reload (plugins.inc's plugins_firewall() catches nothing), every rule of the firewall's with it.
+ * reload (plugins.inc's plugins_firewall() catches nothing), every rule of the firewall's with it. It is
+ * logged under the plugin's own name, blocklists, as the self-check's errors are - os-xgs-npu's problem
+ * reporter reads that name, not the "opnsense" the filter reload logs under - and kept in
+ * $GLOBALS['blocklists_rules_error'], which the self-check's dry run reads: an error raised only for the
+ * owner's own lists fails its rules-render check too.
  */
 function blocklists_rules_off()
 {
@@ -223,6 +227,14 @@ function blocklists_firewall(Plugin $fw)
             blocklists_alias_rules($fw, $name, (string)$alias->proto, $both, $log, isset($c2[$name]), $inside);
         }
     } catch (\Throwable $e) {
+        $GLOBALS['blocklists_rules_error'] = $e->getMessage();
+        openlog('blocklists', LOG_ODELAY, LOG_DAEMON);
         syslog(LOG_ERR, 'Block Lists: the block rules were not registered: ' . $e->getMessage());
+        /* the ident the filter reload logs under again (config.inc's reopenlog(), as auth.inc does) */
+        if (function_exists('reopenlog')) {
+            reopenlog();
+        } else {
+            closelog();
+        }
     }
 }

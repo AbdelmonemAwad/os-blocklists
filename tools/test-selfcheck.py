@@ -103,6 +103,13 @@ all tcp 192.0.2.11:443 <- 198.51.100.99:44322       ESTABLISHED:ESTABLISHED
    age 00:00:10, expires in 24:00:00, 3:2 pkts, 300:200 bytes, rule 5
    id: 00000000000000a2 creatorid: 12345678
 '''
+# One state as pfctl -ss -vv writes a TCP one on FreeBSD 15 (sbin/pfctl/pf_print_state.c): its first line,
+# the sequence windows, its age and counters, its id; %d: the address's last part, the port's, the id
+STATE_VV = '''all tcp 203.0.113.1:443 <- 198.51.100.%d:4%04d       ESTABLISHED:ESTABLISHED
+   [1000 + 65535](+2000) wscale 7  [3000 + 65535](+4000) wscale 7
+   age 00:01:00, expires in 23:59:00, 10:8 pkts, 1000:800 bytes, rule 5
+   id: %016x creatorid: 12345678
+'''
 # OPNsense 26.7.10's IDS model, the part ids_list.py reads (models/OPNsense/IDS/IDS.xml)
 IDS_XML = '''<model>
     <mount>//OPNsense/IDS</mount>
@@ -219,14 +226,44 @@ class BaseBlocklistHandler:
 '''
 
 
-def package(tmp, name, base=True, policy_key='', unpack='domain, policy, cnf'):
-    """A stand-in package folder holding blocklists/ - the package and the plugin's handler beside it."""
+def package(tmp, name, base=True, policy_key='', unpack='domain, policy, cnf', record=None):
+    """A stand-in package folder holding blocklists/ - the package and the plugin's handler beside it, the
+    handler reading the self-check's record at `record` where given."""
     folder = os.path.join(tmp, name)
     os.makedirs(os.path.join(folder, 'blocklists'), exist_ok=True)
     write(os.path.join(folder, 'blocklists', '__init__.py'),
           FAKE_PACKAGE.format(base=FAKE_BASE if base else '', policy_key=policy_key, unpack=unpack))
-    shutil.copy(HANDLER, os.path.join(folder, 'blocklists', 'blocklists_ut1.py'))
+    with open(HANDLER, encoding='utf-8') as fh:
+        text = fh.read()
+    if record is not None:
+        shipped = "SAFEMODE = '%s'" % RECORD_PATH
+        if shipped not in text:
+            raise ValueError('the handler reads its record elsewhere')
+        text = text.replace(shipped, 'SAFEMODE = %r' % record)
+    write(os.path.join(folder, 'blocklists', 'blocklists_ut1.py'), text)
     return folder
+
+
+def registered(folder):
+    """The handlers OPNsense 26.7.10's BlocklistParser._register_handlers() would make from a package folder:
+    every class of its modules that is a subclass of its BaseBlocklistHandler (condensed from it)."""
+    forget_package()
+    sys.path.insert(0, folder)
+    try:
+        package_module = importlib.import_module('blocklists')
+        importlib.import_module('blocklists.blocklists_ut1')
+        found = []
+        for module_name in dir(package_module):
+            module = getattr(package_module, module_name)
+            for attribute_name in dir(module):
+                cls = getattr(module, attribute_name)
+                if isinstance(cls, type) and issubclass(cls, package_module.BaseBlocklistHandler) \
+                        and cls is not package_module.BaseBlocklistHandler:
+                    found.append(cls.__name__)
+        return found
+    finally:
+        sys.path.remove(folder)
+        forget_package()
 
 
 def forget_package():
@@ -289,7 +326,7 @@ def test_decide():
     check(off6['ids']['since'] == 600, 'decide: a record of a part not as written - taken as new')
 
 
-STUBBED = ('switch', 'log', 'version', 'plugin_version', 'from_php', 'residue')
+STUBBED = ('switch', 'log', 'version', 'plugin_version', 'from_php', 'residue', 'in_use', 'RECHECK_DELAY')
 
 
 def test_selfcheck(tmp):
@@ -309,6 +346,9 @@ def stubbed_selfcheck(tmp):
     selfcheck.log = lambda priority, message: lines.append((priority, message))
     selfcheck.version = lambda path: '26.7.10'
     selfcheck.plugin_version = lambda: '1.0.5'
+    selfcheck.RECHECK_DELAY = 0
+    uses = {'rules': True, 'ids': True, 'categories': True}
+    selfcheck.in_use = lambda: dict(uses)
     php = [{'id': 'rules-api', 'part': 'rules', 'ok': True, 'reason': ''},
            {'id': 'rules-render', 'part': 'rules', 'ok': True, 'reason': ''},
            {'id': 'model', 'part': None, 'ok': True, 'reason': ''}]
@@ -373,6 +413,129 @@ def stubbed_selfcheck(tmp):
     with redirect_stdout(out):
         selfcheck.main(['--status'])
     check(json.loads(out.getvalue()).get('run') == 4000, 'selfcheck --status: the last record, as it is')
+    selfcheck.switch = lambda part, now_off: calls.append((part, now_off))
+
+    # a failed check of a part that is on is run once more before its part goes off: one that fails for a
+    # moment switches nothing off; one that fails twice does; a part already off is not waited for
+    os.unlink(safemode.RECORD)
+    calls.clear()
+    lines.clear()
+    runs = []
+
+    def flaps():
+        runs.append(1)
+        return 'ifconfig could not be run' if len(runs) == 1 else ''
+    selfcheck.CHECKS[:] = [('ids-addresses', 'ids', flaps), ('files', None, lambda: 'not there: x')]
+    selfcheck.selfcheck('boot', now=5000)
+    check(len(runs) == 2 and safemode.record().get('off') == {} and calls == []
+          and not [m for p, m in lines if p == selfcheck.syslog.LOG_ERR],
+          'selfcheck: a check failing once, then passing - run twice, nothing off, no error: %r %r' % (runs, calls))
+    check(safemode.record()['checks'][-2]['ok'] is True, 'selfcheck: the second result is the one recorded')
+    runs.clear()
+    selfcheck.CHECKS[:] = [('ids-addresses', 'ids', lambda: runs.append(1) or 'ifconfig could not be run'),
+                           ('files', None, lambda: runs.append(2) or 'not there: x')]
+    selfcheck.selfcheck('boot', now=5100)
+    check(runs == [1, 2, 1] and 'ids' in safemode.record()['off'] and calls == [('ids', True)],
+          "selfcheck: failing twice - off; only the part's failed check run again, not one of no part: %r" % (runs,))
+    runs.clear()
+    calls.clear()
+    selfcheck.selfcheck('boot', now=5200)
+    check(runs == [1, 2] and calls == [], 'selfcheck: a part already off - its failing check not run again: %r' % (runs,))
+    php_runs = []
+    selfcheck.from_php = lambda: php_runs.append(1) or [dict(r, ok=r['id'] != 'rules-render', reason='x') for r in php]
+    selfcheck.CHECKS[:] = []
+    os.unlink(safemode.RECORD)
+    selfcheck.selfcheck('boot', now=5300)
+    check(len(php_runs) == 2 and list(safemode.record()['off']) == ['rules']
+          and [r['id'] for r in safemode.record()['checks']] == ['rules-api', 'rules-render', 'model'],
+          "selfcheck: selfcheck.php's check failing twice - selfcheck.php run again, its result taken once: %r" % (php_runs,))
+    selfcheck.from_php = lambda: [dict(r) for r in php]
+
+    # a part not in use: off all the same, a warning rather than an error, and the record says so
+    os.unlink(safemode.RECORD)
+    lines.clear()
+    uses['ids'] = False
+    selfcheck.CHECKS[:] = [('ids-states', 'ids', lambda: 'broken')]
+    selfcheck.selfcheck('update', now=6000)
+    check(safemode.off('ids') is not None and safemode.off('ids').get('in_use') is False,
+          'selfcheck: a part not in use - switched off all the same, its record saying not in use')
+    check(not [m for p, m in lines if p == selfcheck.syslog.LOG_ERR]
+          and any(p == selfcheck.syslog.LOG_WARNING and 'not in use' in m for p, m in lines),
+          'selfcheck: a part not in use - a warning, no error line for the problem reporter: %r' % (lines,))
+    # the hourly look: a part still off said as a notice, not an error again - but an error where it came
+    # into use since
+    lines.clear()
+    uses['ids'] = True
+    selfcheck.selfcheck('recheck', now=6100)
+    check(safemode.off('ids').get('in_use') is True and any(p == selfcheck.syslog.LOG_ERR for p, m in lines),
+          'selfcheck --after recheck: a part off and now in use - its error said now: %r' % (lines,))
+    lines.clear()
+    selfcheck.selfcheck('recheck', now=6200)
+    check(not [m for p, m in lines if p == selfcheck.syslog.LOG_ERR]
+          and any(p == selfcheck.syslog.LOG_NOTICE and m.startswith('what the IPS drops still off: ids-states failed') for p, m in lines),
+          'selfcheck --after recheck: still off - a notice, not an error every hour: %r' % (lines,))
+    lines.clear()
+    selfcheck.selfcheck('boot', now=6300)
+    check(len([m for p, m in lines if p == selfcheck.syslog.LOG_ERR]) == 1, 'selfcheck: still off at a boot - its error line, as before')
+    os.unlink(safemode.RECORD)
+
+
+def test_main(tmp):
+    # main(): the hourly look only where a part is off and nothing is going on; the shared lock; what an
+    # update waits for
+    kept = {name: getattr(selfcheck, name) for name in ('selfcheck', 'quiet', 'STATE_DIR', 'LOCK', 'SHARED_LOCK', 'take')}
+    ran, taken = [], []
+    try:
+        selfcheck.selfcheck = lambda after: ran.append(after) or {'after': after}
+        selfcheck.STATE_DIR = os.path.join(tmp, 'state')
+        selfcheck.LOCK = os.path.join(tmp, 'state', 'selfcheck.lock')
+        selfcheck.SHARED_LOCK = os.path.join(tmp, 'plugins-selfcheck.lock')
+        selfcheck.take = lambda lock, wait: taken.append(lock.name) or True
+
+        def main(*argv):
+            out = io.StringIO()
+            with redirect_stdout(out):
+                rc = selfcheck.main(list(argv))
+            return rc, json.loads(out.getvalue())
+        if os.path.exists(safemode.RECORD):
+            os.unlink(safemode.RECORD)
+        selfcheck.quiet = lambda after=None: True
+        rc, answer = main('--after', 'recheck')
+        check(rc == 0 and answer == {'message': 'nothing switched off'} and ran == [],
+              'main --after recheck: nothing off - nothing run: %r' % (answer,))
+        put_record({'ids': {'since': 1, 'checks': ['ids-states']}})
+        selfcheck.quiet = lambda after=None: False
+        rc, answer = main('--after', 'recheck')
+        check(rc == 0 and ran == [] and 'the next hour looks' in answer.get('message', ''),
+              'main --after recheck: a part off, an update going on - not run: %r' % (answer,))
+        selfcheck.quiet = lambda after=None: True
+        rc, answer = main('--after', 'recheck')
+        check(ran == ['recheck'] and taken == [selfcheck.SHARED_LOCK, selfcheck.LOCK],
+              'main --after recheck: a part off - run, the shared lock taken first: %r %r' % (ran, taken))
+        ran.clear()
+        taken.clear()
+        main()
+        check(ran == ['manual'] and taken == [selfcheck.LOCK], 'main: a run by hand - not queued behind the shared lock: %r' % (taken,))
+        os.unlink(safemode.RECORD)
+    finally:
+        for name, value in kept.items():
+            setattr(selfcheck, name, value)
+    # after an update of OPNsense the firmware run is not waited for, only pkg and the boot
+    held, pkg = set(), [False]
+    kept = (categories.held, selfcheck.pkg_running)
+    try:
+        categories.held = lambda path: path in held
+        selfcheck.pkg_running = lambda: pkg[0]
+        held.add(selfcheck.FIRMWARE_LOCK)
+        check(selfcheck.quiet('update') and not selfcheck.quiet('install') and not selfcheck.quiet(),
+              'quiet: the firmware lock held - not waited for after an update, waited for otherwise')
+        pkg[0] = True
+        check(not selfcheck.quiet('update'), 'quiet: after an update, pkg still running - waited for')
+        pkg[0] = False
+        held.add(selfcheck.BOOT_LOCK)
+        check(not selfcheck.quiet('update'), 'quiet: after an update, the boot going on - waited for')
+    finally:
+        categories.held, selfcheck.pkg_running = kept
 
 
 def test_readers(tmp):
@@ -476,6 +639,23 @@ def test_handler(tmp):
     check(ut1 is not None and ut1.UT1BlocklistHandler.__mro__[1] is object,
           'handler: ... and its class is no handler OPNsense takes')
 
+    # switched off: no handler OPNsense takes at all, so a change in how OPNsense makes or calls handlers
+    # stops nothing of the owner's; the self-check's probe (PROBE) is given the class all the same
+    os.environ.pop('OS_BLOCKLISTS_SELFCHECK_PROBE', None)
+    folder = package(tmp, 'pkg-off', record=safemode.RECORD)
+    check(registered(folder) == ['UT1BlocklistHandler'], 'handler: on - OPNsense takes it: %r' % (registered(folder),))
+    put_record({'categories': {'since': 1, 'checks': ['unbound-handler']}})
+    check(registered(folder) == [], "handler: switched off - OPNsense takes no handler of the plugin's: %r" % (registered(folder),))
+    put_record({'ids': {'since': 1, 'checks': ['ids-states']}})
+    check(registered(folder) == ['UT1BlocklistHandler'], 'handler: another part off - OPNsense takes it')
+    put_record({'categories': {'since': 1, 'checks': ['unbound-handler']}})
+    os.environ['OS_BLOCKLISTS_SELFCHECK_PROBE'] = '1'
+    try:
+        check(registered(folder) == ['UT1BlocklistHandler'], 'handler: switched off, PROBE set - the class OPNsense would take')
+    finally:
+        del os.environ['OS_BLOCKLISTS_SELFCHECK_PROBE']
+    os.unlink(safemode.RECORD)
+
 
 def test_unbound_probe(tmp):
     check(probe(package(tmp, 'pkg-26.7.10')) == '', 'selfcheck_unbound: OPNsense\'s merge as 26.7.10 has it - taken')
@@ -490,9 +670,13 @@ def test_unbound_probe(tmp):
           'selfcheck_unbound: OPNsense\'s base class gone - failed: %r' % (why,))
     why = probe(os.path.join(tmp, 'nowhere'))
     check('not loaded' in why, 'selfcheck_unbound: no OPNsense package - failed: %r' % (why,))
-    # the safe mode is not read by the probe: it looks at what the handler would give
+    # the safe mode is not read by the probe: it looks at what the handler would give, though switched off
+    # the handler is no handler OPNsense takes
     put_record({'categories': {'since': 1, 'checks': ['unbound-handler']}})
-    check(probe(package(tmp, 'pkg-safe')) == '', 'selfcheck_unbound: the handler switched off - looked at all the same')
+    os.environ.pop('OS_BLOCKLISTS_SELFCHECK_PROBE', None)
+    check(probe(package(tmp, 'pkg-safe', record=safemode.RECORD)) == '',
+          'selfcheck_unbound: the handler switched off - looked at all the same, so it can come back on')
+    check(os.environ.pop('OS_BLOCKLISTS_SELFCHECK_PROBE', None) == '1', 'selfcheck_unbound: PROBE set before the handler is loaded')
     os.unlink(safemode.RECORD)
     if os.name == 'posix':
         # as selfcheck.py runs it: a process of its own, isolated (-I), its answer one JSON object
@@ -551,8 +735,27 @@ def test_checks(tmp):
     check('no address and port read' in selfcheck.ids_states(), 'ids-states: the ends written otherwise - failed')
     selfcheck.pf_states_text = lambda limit=None: ''
     check(selfcheck.ids_states() == '', 'ids-states: no state - nothing to look at')
-    selfcheck.pf_states_text = lambda limit=None: STATES + 'all tcp 192.0.2.12:443 <- 198.51.100.10:1 ESTABLISHED:ESTABLISHED\n'
-    check(selfcheck.ids_states() == '', 'ids-states: a last state cut off before its id - not counted')
+    # cut by the limit: whole states only, wherever the limit falls in one - after its first line, its "[...]"
+    # line, its age or its id (a busy firewall: 5,000 states of 4 lines, read 20,000 lines at the most)
+    many = ''.join(STATE_VV % (i % 250, i % 200, i) for i in range(5000))
+    total = many.count('\n')
+    for limit in range(1, 41):
+        text = selfcheck.whole_states(io.StringIO(many), limit)
+        selfcheck.pf_states_text = lambda limit=None, text=text: text
+        check(selfcheck.ids_states() == '' and text.endswith('\n') and selfcheck.head(text) and text.count('\n') % 4 == 0,
+              'ids-states: cut after %d lines - whole states only, none taken for unread: %r' % (limit, selfcheck.ids_states()))
+    for limit in (19997, 19998, 19999, 20000, total + 5):
+        text = selfcheck.whole_states(io.StringIO(many), limit)
+        selfcheck.pf_states_text = lambda limit=None, text=text: text
+        check(selfcheck.ids_states() == '', 'ids-states: 5,000 states, cut at %d lines - passes: %r' % (limit, selfcheck.ids_states()))
+    text = selfcheck.whole_states(io.StringIO(many), 19998)
+    check(text.count('\n') == total, 'ids-states: cut at 19,998 lines - read on to the end of the state, every line kept')
+    text = selfcheck.whole_states(io.StringIO(STATE_VV % (1, 1, 1) + '   origif: igb1\n' * 100), 3)
+    check(text == '', 'ids-states: no next state within STATE_SLACK lines - the last state left out whole: %r' % (text[:80],))
+    text = selfcheck.whole_states(io.StringIO(many.replace('   id: ', '   state-id: ')), 30)
+    selfcheck.pf_states_text = lambda limit=None, text=text: text
+    check(selfcheck.ids_states().startswith('8 of 8 states'),
+          'ids-states: cut, and the id written otherwise - still failed: %r' % (selfcheck.ids_states(),))
     selfcheck.pf_states_text = lambda limit=None: None
     check(selfcheck.ids_states() == 'pfctl could not be run', 'ids-states: no pfctl - failed')
 
@@ -650,6 +853,11 @@ def test_wiring():
     check('chmod 755 /usr/local/etc/rc.syshook.d/start/50-blocklists /usr/local/etc/rc.syshook.d/update/50-blocklists' in install,
           'install.sh: the hooks made programs, as rc.syshook runs them')
     check(line in text('pkg', 'post-install.sh'), 'post-install.sh: the check after the package\'s install, detached')
+    check(line + ' || true' in install and line + ' || true' in text('pkg', 'post-install.sh'),
+          'install.sh, post-install.sh: a launch that fails stops neither (set -e)')
+    cron = text('src', 'etc', 'cron.d', 'blocklists')
+    check('\n41 * * * * root /usr/local/opnsense/scripts/blocklists/selfcheck.py --after recheck > /dev/null 2>&1\n' in cron,
+          'cron: the self-check looks again every hour (only while a part is off)')
     actions = text('src', 'opnsense', 'service', 'conf', 'actions.d', 'actions_blocklists.conf')
     check('[selfcheck]\ncommand:/usr/local/opnsense/scripts/blocklists/selfcheck.py\nparameters:\n' in actions,
           'configd: configctl blocklists selfcheck runs it, with no parameter')
@@ -680,6 +888,7 @@ def main():
         test_safemode(tmp)
         test_decide()
         test_selfcheck(tmp)
+        test_main(tmp)
         test_readers(tmp)
         test_handler(tmp)
         test_unbound_probe(tmp)

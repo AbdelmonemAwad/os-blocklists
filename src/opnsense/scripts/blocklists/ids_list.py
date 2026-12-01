@@ -217,7 +217,7 @@ def texts(root, *paths):
 
 
 def settings(path=None):
-    """What config.xml says: {'read', 'on', 'minutes', 'outside', 'never' (networks), 'cut', 'problem'
+    """What config.xml says: {'read', 'on', 'wanted', 'minutes', 'outside', 'never' (networks), 'cut', 'problem'
     (T or None), 'alias' ('ready', 'missing', 'off', 'not external'), 'root' (the tree, or None)}."""
     try:
         root = ET.parse(path or CONFIG).getroot()
@@ -254,7 +254,9 @@ def settings(path=None):
         state = 'not external'
     else:
         state = 'ready'
-    return {'read': True, 'on': value('enabled', '1') == '1' and value('ids', '0') == '1' and not held,
+    # wanted: turned on by the owner, whatever the safe mode (the self-check's in_use() reads it)
+    wanted = value('enabled', '1') == '1' and value('ids', '0') == '1'
+    return {'read': True, 'on': wanted and not held, 'wanted': wanted,
             'minutes': minutes, 'outside': value('ids_outside', '1') != '0', 'never': networks_in(value('ids_never', '')),
             'cut': value('cut', '0') == '1', 'problem': problem, 'alias': state, 'root': root}
 

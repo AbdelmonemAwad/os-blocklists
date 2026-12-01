@@ -151,7 +151,7 @@ def T(text, *args):
 
 # what the page says of a part the self-check switched off (selfcheck.py, safemode.py; 2026-12-01): the web
 # categories here, what the IPS drops in ids_list.py
-SAFE_MODE = T('switched off by the self-check: something it relies on in OPNsense changed. It is switched on again when a later check passes, at the next boot or update.')
+SAFE_MODE = T('switched off by the self-check: something it relies on in OPNsense changed. It is switched on again when a later check passes: every hour, and at the next boot or update.')
 
 
 def data_text(text):

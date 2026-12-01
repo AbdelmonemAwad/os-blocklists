@@ -180,10 +180,15 @@ namespace OPNsense\Firewall {
     class Alias
     {
         public static $given = [];
+        /* an error of OPNsense's raised only where the owner's lists are read */
+        public static $fails = false;
         public $aliases;
 
         public function __construct()
         {
+            if (self::$fails) {
+                throw new \Error('Call to undefined method OPNsense\Firewall\Alias::iterateItems()');
+            }
             $this->aliases = (object)['alias' => new AliasItems()];
             $this->aliases->alias->items = array_map(function ($a) {
                 return (object)$a;
@@ -321,6 +326,14 @@ EOT;
     /* the safe mode of the hook is not what the dry run looks at: the probe runs without its record */
     record(['rules' => ['since' => 1, 'checks' => ['rules-render']]]);
     check(blocklists_selfcheck_render() === [], 'render: the rules switched off - blocklists_selfcheck rendered all the same');
+    record(null);
+    /* the hook catching an error raised only where it reads the owner's lists: the dry run fails all the same */
+    \OPNsense\Firewall\Alias::$fails = true;
+    $got = blocklists_selfcheck_render();
+    check(strpos($got[0] ?? '', "the rules hook stopped on the owner's lists: Call to undefined method") === 0,
+        'render: the hook stopping on the owner\'s lists, caught - failed all the same: ' . json_encode($got));
+    \OPNsense\Firewall\Alias::$fails = false;
+    check(blocklists_selfcheck_render() === [], 'render: the hook no longer stopping - passes again, nothing kept from before');
 
     /* the rules hook: none while the self-check has them off */
     function hook_rules()
@@ -351,6 +364,8 @@ EOT;
     }
     check($thrown === null && $fw->rules === [], 'hook: OPNsense\'s call failing - caught, no rule, the filter reload goes on: '
         . ($thrown ?? 'nothing thrown'));
+    check(strpos($GLOBALS['blocklists_rules_error'] ?? '', 'Gateways::getGateways()') !== false,
+        'hook: the error it caught kept for the self-check\'s dry run');
 
     /* the bell in OPNsense's header */
     function status()
@@ -374,6 +389,14 @@ EOT;
     check($s->getTimestamp() === 200, 'status: dated by the first part to go off');
     check($s->getPersistent() === true && $s->getLocation() === '/ui/blocklists' && $s->getTitle() === 'Block Lists',
         'status: no X, linked to the plugin\'s page, titled Block Lists');
+    /* a part whose feature is not turned on: left out */
+    record(['ids' => ['since' => 300, 'checks' => ['ids-states'], 'in_use' => false]]);
+    check(status()->getStatus() === \OPNsense\System\SystemStatusCode::OK, 'status: only a part not in use off - nothing said');
+    record(['ids' => ['since' => 100, 'checks' => ['ids-states'], 'in_use' => false],
+        'rules' => ['since' => 200, 'checks' => ['rules-api'], 'in_use' => true]]);
+    $s = status();
+    check(strpos($s->getMessage(), 'Switched off until a later check passes: Block rules.') !== false && $s->getTimestamp() === 200,
+        'status: a part not in use left out, its time too: ' . $s->getMessage());
 
     @unlink(BLOCKLISTS_SELFCHECK);
     @unlink(BLOCKLISTS_FEEDS);

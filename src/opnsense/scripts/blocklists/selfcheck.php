@@ -24,7 +24,9 @@
  *                  its own table where the hook put it: coming in from it, going out to it, from inside
  *                  to it on the inside interfaces. A rule whose table OPNsense dropped would be written
  *                  "from {any} to {any}" - a block of everything - and one whose interface it dropped a
- *                  floating rule on every interface: that is what this is for.
+ *                  floating rule on every interface: that is what this is for. An error the hook catches
+ *                  while it registers the owner's lists - it keeps it in $GLOBALS['blocklists_rules_error'],
+ *                  so the filter reload goes on - fails it too.
  *   model          no part: the plugin's model loads and Firewall\Alias has getByName(), which apply.php
  *                  calls - without them the page's Apply fails, and blocks nothing more.
  *
@@ -109,10 +111,16 @@ function blocklists_selfcheck_missing()
 function blocklists_selfcheck_render()
 {
     $fw = filter_core_get_initialized_plugin_system();
+    /* the hook catches its own errors, so the filter reload goes on; it keeps the last one here */
+    unset($GLOBALS['blocklists_rules_error']);
     blocklists_firewall($fw);
+    $stopped = $GLOBALS['blocklists_rules_error'] ?? null;
     $inside = implode(',', blocklists_inside($fw));
     blocklists_alias_rules($fw, BLOCKLISTS_SELFCHECK_TABLE, '', true, false, true, $inside);
     $problems = blocklists_selfcheck_lines($fw->outputFilterRules(), $seen);
+    if ($stopped !== null) {
+        array_unshift($problems, "the rules hook stopped on the owner's lists: " . $stopped);
+    }
     if ($seen['in'] === 0 || $seen['out'] === 0) {
         $problems[] = 'OPNsense wrote none of the rules it was given, or wrote them otherwise';
     } elseif ($inside !== '' && $seen['from inside'] === 0) {

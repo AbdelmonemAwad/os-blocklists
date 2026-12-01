@@ -9,6 +9,8 @@ again.
     selfcheck.py --after boot|update|install --wait
                                      the same, run by the hooks: first wait until no update, install or boot
                                      is going on (WAIT_LIMIT at the most)
+    selfcheck.py --after recheck     the same, run by cron every hour: only where a part is off, and only
+                                     where nothing is going on - else the next hour looks
     selfcheck.py --status            the last run's record (RECORD), read only
 
 WHEN. At boot (rc.syshook.d/start/50-blocklists, once rc.bootup has loaded the filter and started the
@@ -16,9 +18,18 @@ services); after every update of OPNsense (rc.syshook.d/update/50-blocklists: OP
 the "update" hooks from its +POST_INSTALL, at every install or update of it, whatever started the update -
 System: Firmware, the console or opnsense-update); and after every install or update of this plugin
 (pkg/post-install.sh, install/install.sh - the self-update runs the latter). The hooks start it detached:
-an update is still in pkg's hands when they run, so it waits for OPNsense's firmware lock (FIRMWARE_LOCK,
-held by every firmware run of the GUI's and the console's), for pkg, and for the boot to be over. An update
-that ends in a reboot ends the wait too, and the boot's run looks instead.
+an update is still in pkg's hands when they run, so it waits for pkg and for the boot to be over, and, after
+an install, for OPNsense's firmware lock too (FIRMWARE_LOCK, held by every firmware run of the GUI's and
+the console's). After an update of OPNsense it does not wait for that lock: the firmware run holds it
+through a base and kernel update to its reboot, while the new OPNsense is in place once pkg has ended -
+looked at then, the boot's first filter load already reads a part switched off. A wait that a reboot ends
+is the boot's run instead. And every hour (cron, --after recheck) while a part is off, so one whose checks
+pass again comes back on within the hour, not at the next boot or update.
+
+ONE AT A TIME. The runs of the hooks and of cron take SHARED_LOCK, a lock every plugin's self-check takes by
+the same name, before they look: at a boot or an update every plugin installed starts its own, and they look
+one after another rather than all at once on a loaded box. Each plugin carries its own hooks - pkg lets no
+two packages own one file, and this plugin runs without os-xgs-npu too - so the lock is what they share.
 
 WHAT (CHECKS; each {"id", "part", "ok", "reason"}). The part is what is switched off when it fails:
   rules       rules-api, rules-render (selfcheck.php): the classes and functions the rules hook calls, and
@@ -35,8 +46,11 @@ work, and nothing is blocked wrongly for it: files (OPNsense's and the plugin's 
 configd, cron; Unbound where web categories are applied, Suricata where the IPS drops are blocked), tables
 (a pf table for each list of the plugin's switched on), unbound-data (Unbound's blocklist holding the web
 categories' policy where they are applied) and model (selfcheck.php: the plugin's model, apply.php's call).
-A check that stops is failed, the error its reason. The plugin has no anchor of its own: its rules are in
-the main ruleset, through the filter's plugin hook, and rules-render looks at them there.
+A check that stops is failed, the error its reason. A failed check of a part that is on is run once more,
+RECHECK_DELAY seconds later, before its part is switched off (confirmed()): a probe cut short on a loaded
+box, or ifconfig or pfctl not answering for a moment, switches nothing off. The plugin has no anchor of its
+own: its rules are in the main ruleset, through the filter's plugin hook, and rules-render looks at them
+there.
 
 SAFE MODE. A part with a failed check is switched off, and only that part - the others, and traffic, go on:
   rules       the rules hook registers no rule (it reads RECORD), and the filter is reloaded now: what was
@@ -52,15 +66,19 @@ OPNsense's status (the bell in its header) says which parts are off (BlockListsS
 RECORD); each failed check of a part is a line of error in the system log, under blocklists, which
 os-xgs-npu's problem reporter takes for a report of os-blocklists where it is installed - sent, kept for
 the owner to send, or neither, as the owner chose there (its mode: automatic, manual, off). A failed check
-of no part is a warning there, not a report.
+of no part is a warning there, not a report; so is one of a part not in use (in_use(): its feature is not
+turned on), which OPNsense's status leaves out too; and an hourly look says a part still off as a notice,
+its error said already when it went off.
 
-LEAVING IT. A part is switched on again by the first run in which every check of its own passes: at the next
-boot, after the next update of OPNsense or of the plugin, or a run by hand. There is no button to switch it
-on while a check of its own fails: that check failing is the reason it is off. What breaks such a check is
-OPNsense or the plugin changing, and what mends it is the next update of one of them - which runs this.
+LEAVING IT. A part is switched on again by the first run in which every check of its own passes: within the
+hour (cron), at the next boot, after the next update of OPNsense or of the plugin, or a run by hand. There
+is no button to switch it on while a check of its own fails: that check failing is the reason it is off.
+What breaks such a check is OPNsense or the plugin changing, and what mends it is the next update of one of
+them - which runs this.
 
 Never fails its caller: prints one JSON object and exits 0.
 """
+import contextlib
 import io
 import json
 import os
@@ -108,9 +126,15 @@ FILES = (
 )
 PARTS = {'rules': 'the block rules', 'ids': 'what the IPS drops', 'categories': 'the web categories'}
 EVE_TAIL = 2 << 20              # bytes of Suricata's log read, from its end
-STATE_LINES = 20000             # lines of pfctl -ss -vv read at the most
+STATE_LINES = 20000             # lines of pfctl -ss -vv read, then up to the next state's first line
+STATE_SLACK = 50                # lines read past STATE_LINES at the most, looking for that line
 PROBE_TIMEOUT = 180             # seconds selfcheck.php or selfcheck_unbound.py may take
+RECHECK_DELAY = 30              # seconds before a failed check of a part that is on is run once more
 LOCK_WAIT = 300                 # seconds a run waits for another to end
+# every plugin's self-check takes this lock by this name, at boot, after an update and at its hourly look:
+# they look one after another (ONE AT A TIME above); a run that waited SHARED_WAIT looks all the same
+SHARED_LOCK = '/var/run/plugins-selfcheck.lock'
+SHARED_WAIT = 1800
 WAIT_LIMIT = 7200               # seconds --wait waits for an update, an install or the boot to end
 POLL = 5
 SETTLE = 10                     # seconds after it ended, for the services it restarted
@@ -258,35 +282,50 @@ def ids_addresses():
     return ''
 
 
+def head(line):
+    """Whether a line of pfctl -ss -vv is a state's first one: not indented (ja4_cut.states()'s test)."""
+    return bool(line) and not line[0].isspace()
+
+
+def whole_states(stream, limit=STATE_LINES):
+    """The lines of pfctl -ss -vv (stream) as text, whole states only: `limit` lines, then on to the next
+    state's first line, which is left out - so a state is never cut between its first line and its id,
+    wherever `limit` fell in it (its "[...]" line, its age, its id). Where no state begins within
+    STATE_SLACK lines more, the last state read is left out whole instead."""
+    lines = []
+    for line in stream:
+        if len(lines) >= limit and head(line):
+            return ''.join(lines)
+        lines.append(line)
+        if len(lines) >= limit + STATE_SLACK:
+            last = max((i for i, kept in enumerate(lines) if head(kept)), default=0)
+            return ''.join(lines[:last])
+    return ''.join(lines)
+
+
 def pf_states_text(limit=STATE_LINES):
-    """The first `limit` lines of pfctl -ss -vv; None where it cannot be run."""
+    """pfctl -ss -vv's states, whole, about `limit` lines of them at the most (whole_states()); None where
+    it cannot be run."""
     try:
         process = subprocess.Popen([PFCTL, '-ss', '-vv'], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
     except OSError:
         return None
-    lines = []
     try:
-        for line in process.stdout:
-            lines.append(line)
-            if len(lines) >= limit:
-                break
+        return whole_states(process.stdout, limit)
     finally:
         process.kill()
         process.wait()
-    return ''.join(lines)
 
 
 @check('ids-states', 'ids')
 def ids_states():
     """pf's states read as the guard reads them (ja4_cut.states()): each with its id and its two ends -
-    who has the GUI or SSH open is never blocked (where there is no state, nothing to look at)."""
+    who has the GUI or SSH open is never blocked (where there is no state, nothing to look at). Only whole
+    states are read (whole_states()): one cut by the limit is not one the guard failed to read."""
     text = pf_states_text()
     if text is None:
         return 'pfctl could not be run'
-    lines = [line for line in text.splitlines() if line.strip()]
-    heads = [line for line in lines if not line[0].isspace()]
-    if heads and lines[-1] is heads[-1]:
-        heads.pop()             # a last state cut off by STATE_LINES, before its id
+    heads = [line for line in text.splitlines() if head(line)]
     if not heads:
         return ''
     states = ja4_cut.states(text)
@@ -389,9 +428,12 @@ def unbound_data():
     return ''
 
 
+PHP_CHECKS = (('rules-api', 'rules'), ('rules-render', 'rules'), ('model', None))     # selfcheck.php's
+
+
 def from_php():
     """selfcheck.php's checks; where it gives no answer, its checks failed with that reason."""
-    ids = (('rules-api', 'rules'), ('rules-render', 'rules'), ('model', None))
+    ids = PHP_CHECKS
     try:
         r = run([PHP, PROBE_PHP], timeout=PROBE_TIMEOUT)
         given = json.loads(r.stdout).get('checks')
@@ -410,16 +452,53 @@ def from_php():
     return out
 
 
-def checks():
-    """Every check's result, selfcheck.php's first."""
-    results = from_php()
+def checks(only=None):
+    """Every check's result, selfcheck.php's first; only those named in `only` (a set of ids) where given."""
+    results = []
+    if only is None or only & {cid for cid, _part in PHP_CHECKS}:
+        results = [r for r in from_php() if only is None or r['id'] in only]
     for cid, part, function in CHECKS:
+        if only is not None and cid not in only:
+            continue
         try:
             reason = function()
         except Exception as e:      # a check that stops is failed
             reason = 'the check stopped: %s: %s' % (type(e).__name__, e)
         results.append({'id': cid, 'part': part, 'ok': not reason, 'reason': reason or ''})
     return results
+
+
+def confirmed(results, was_off):
+    """The results, a failed check of a part that is on (not in was_off) run once more RECHECK_DELAY seconds
+    later, its second result standing: one probe cut short on a loaded box, or ifconfig or pfctl not
+    answering for a moment, switches nothing off. A part already off is not waited for: it stays off on
+    one failure, as it went off on two."""
+    again = {r['id'] for r in results if r['part'] and not r['ok'] and r['part'] not in was_off}
+    if not again:
+        return results
+    time.sleep(RECHECK_DELAY)
+    second = {r['id']: r for r in checks(again)}
+    return [second.get(r['id'], r) for r in results]
+
+
+def in_use():
+    """{part: whether its feature is turned on}: the block rules where Block Lists is on; what the IPS drops
+    where "Block what the IPS drops" is on, whatever the safe mode (ids_list.settings()'s "wanted"); the web
+    categories where some are applied. A part not in use that is switched off stops nothing of the owner's:
+    a warning, not an error, and left out of OPNsense's status. Where it cannot be told, in use."""
+    uses = dict.fromkeys(PARTS, True)
+    try:
+        conf = ids_list.settings()
+        if conf.get('read'):
+            uses['rules'] = (conf['root'].findtext('OPNsense/BlockLists/general/enabled') or '1').strip() == '1'
+            uses['ids'] = bool(conf.get('wanted'))
+    except Exception:
+        pass
+    try:
+        uses['categories'] = categories_applied()
+    except Exception:
+        pass
+    return uses
 
 
 # ---------------------------------------------------------------------------------------- safe mode
@@ -492,13 +571,22 @@ def plugin_version():
     return commit[:12]
 
 
+def said(was):
+    """Whether a part off before had its error logged then: in use when it went off (or at the last run)."""
+    return isinstance(was, dict) and was.get('in_use', True) is not False
+
+
 def selfcheck(after, now=None):
     """Look, switch, record, log: RECORD as written, with "entered" and "left"."""
-    now = int(time.time() if now is None else now)
     previous = safemode.record()
-    results = checks()
+    was_off = previous.get('off') if isinstance(previous.get('off'), dict) else {}
+    results = confirmed(checks(), was_off)
+    now = int(time.time() if now is None else now)
     opnsense = version(CORE_VERSION)
-    off, entered, left = decide(previous.get('off'), results, now, opnsense)
+    off, entered, left = decide(was_off, results, now, opnsense)
+    uses = in_use()
+    for part in off:
+        off[part]['in_use'] = uses.get(part, True)
     record = {'run': now, 'after': after, 'opnsense': opnsense, 'plugin': plugin_version(),
               'checks': results, 'off': off}
     # first the record, which the rules hook, ids_list.py and the Unbound handler read; then each change
@@ -511,10 +599,16 @@ def selfcheck(after, now=None):
     for r in results:
         if r['ok']:
             continue
-        if r['part']:
-            log(syslog.LOG_ERR, '%s switched off: %s failed: %s' % (PARTS[r['part']], r['id'], r['reason']))
-        else:
+        part = r['part']
+        if not part:
             log(syslog.LOG_WARNING, '%s failed: %s' % (r['id'], r['reason']))
+        elif after == 'recheck' and part not in entered and said(was_off.get(part)):
+            # the hourly look at a part still off: said already, as an error, when it went off
+            log(syslog.LOG_NOTICE, '%s still off: %s failed: %s' % (PARTS[part], r['id'], r['reason']))
+        elif uses.get(part, True):
+            log(syslog.LOG_ERR, '%s switched off: %s failed: %s' % (PARTS[part], r['id'], r['reason']))
+        else:
+            log(syslog.LOG_WARNING, '%s switched off, not in use: %s failed: %s' % (PARTS[part], r['id'], r['reason']))
     for part in left:
         log(syslog.LOG_NOTICE, '%s switched on again: its checks pass' % PARTS[part])
     log(syslog.LOG_NOTICE, 'after %s, OPNsense %s: %d checks, %d failed; switched off: %s' % (
@@ -529,18 +623,21 @@ def pkg_running():
     return running('pkg', 'pkg-static')
 
 
-def quiet():
-    """Whether no firmware run, pkg or boot is going on."""
-    return not (categories.held(FIRMWARE_LOCK) or categories.held(BOOT_LOCK) or pkg_running())
+def quiet(after=None):
+    """Whether no firmware run, pkg or boot is going on. After an update of OPNsense the firmware run is not
+    waited for, only its pkg: it holds FIRMWARE_LOCK through a base and kernel update to its reboot, and the
+    new OPNsense is in place once pkg has ended (WHEN above)."""
+    firmware = after != 'update' and categories.held(FIRMWARE_LOCK)
+    return not (firmware or categories.held(BOOT_LOCK) or pkg_running())
 
 
-def wait_quiet(limit=WAIT_LIMIT):
+def wait_quiet(limit=WAIT_LIMIT, after=None):
     """Until nothing is going on, and SETTLE seconds more; False where that took longer than limit."""
     until = time.monotonic() + limit
     while time.monotonic() < until:
-        if quiet():
+        if quiet(after):
             time.sleep(SETTLE)
-            if quiet():
+            if quiet(after):
                 return True
         else:
             time.sleep(POLL)
@@ -568,19 +665,32 @@ def main(argv):
     if '--after' in argv:
         i = argv.index('--after')
         given = argv[i + 1] if i + 1 < len(argv) else ''
-        after = given if given in ('boot', 'update', 'install') else 'manual'
+        after = given if given in ('boot', 'update', 'install', 'recheck') else 'manual'
     try:
-        if '--wait' in argv and not wait_quiet():
+        if after == 'recheck':
+            # cron's hourly look: only while a part is off, and never into an update, an install or the boot
+            if not safemode.record().get('off'):
+                print(json.dumps({'message': 'nothing switched off'}))
+                return 0
+            if not quiet():
+                print(json.dumps({'message': 'not run: an update, an install or the boot going on; the next hour looks'}))
+                return 0
+        if '--wait' in argv and not wait_quiet(after=after):
             log(syslog.LOG_NOTICE, 'not run after %s: still going on after %d s; the next boot runs it' % (after, WAIT_LIMIT))
             print(json.dumps({'message': 'not run: an update, an install or the boot still going on'}))
             return 0
         os.makedirs(STATE_DIR, mode=0o750, exist_ok=True)
-        with open(LOCK, 'a') as lock:
+        with contextlib.ExitStack() as held:
+            if after != 'manual':
+                # taken or not within SHARED_WAIT, it looks: the lock spares the box, no more. A run by hand
+                # does not queue behind the other plugins'.
+                take(held.enter_context(open(SHARED_LOCK, 'a')), SHARED_WAIT)
+            lock = held.enter_context(open(LOCK, 'a'))
             if not take(lock, LOCK_WAIT):
                 print(json.dumps({'message': 'another self-check is running', 'busy': True}))
                 return 0
             print(json.dumps(selfcheck(after), sort_keys=True))
-    except Exception as e:      # never fail the caller: a hook, an installer or configd
+    except Exception as e:      # never fail the caller: a hook, an installer, cron or configd
         log(syslog.LOG_ERR, 'stopped: %s' % e)
         print(json.dumps({'message': 'stopped: %s' % e}))
     return 0

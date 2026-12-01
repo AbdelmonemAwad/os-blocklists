@@ -10,7 +10,8 @@
 # hook - and started the services the checks look at. "early" runs before PHP is set up. Detached, so the
 # boot never waits for it; it waits itself (--wait) for a first boot's installs to end, where an image
 # installs its plugins then. A major upgrade's reboot comes here too: its "upgrade" hooks run before the
-# packages it installs are in place.
+# packages it installs are in place. The checks of every plugin take one lock by the same name
+# (selfcheck.py's SHARED_LOCK), so they look one after another, not all at once at boot.
 
 S=/usr/local/opnsense/scripts/blocklists/selfcheck.py
 [ -x "${S}" ] || exit 0

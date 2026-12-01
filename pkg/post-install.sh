@@ -49,7 +49,7 @@ fi
 # its transaction here, so it is started detached and waits (--wait) until pkg and OPNsense's firmware run
 # have ended. install/install.sh runs the same.
 if [ -x /usr/local/opnsense/scripts/blocklists/selfcheck.py ]; then
-	/usr/sbin/daemon -f /usr/local/opnsense/scripts/blocklists/selfcheck.py --after install --wait
+	/usr/sbin/daemon -f /usr/local/opnsense/scripts/blocklists/selfcheck.py --after install --wait || true
 fi
 
 # The page's place in the menu: the XGS section where os-xgs-npu is installed, Firewall where it is

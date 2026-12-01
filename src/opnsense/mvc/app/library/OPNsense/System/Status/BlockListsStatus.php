@@ -11,7 +11,10 @@
  * It reads the self-check's record (scripts/blocklists/selfcheck.py, /var/db/os-blocklists/selfcheck.json)
  * and runs nothing. Where a part is switched off, a warning names it and links to the plugin's page. It has
  * no X (persistent): the part comes back on by itself when a later check passes, and closing the warning
- * would not bring it back.
+ * would not bring it back. A part whose feature is not turned on - the record's "in_use" false: the IPS
+ * drops' blocking off, no web category applied - is left out: nothing of the owner's stops for it, and the
+ * self-check logs it as a warning only. Turned on later, the self-check's hourly look names it within the
+ * hour.
  */
 
 namespace OPNsense\System\Status;
@@ -45,7 +48,7 @@ class BlockListsStatus extends AbstractStatus
         $parts = [];
         $since = null;
         foreach ($names as $part => $name) {
-            if (!is_array($off[$part] ?? null)) {
+            if (!is_array($off[$part] ?? null) || ($off[$part]['in_use'] ?? true) === false) {
                 continue;
             }
             $parts[] = $name;

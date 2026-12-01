@@ -20,7 +20,9 @@ list of the owner's too. So this runs OPNsense's own merge over the handler, as 
 
 Read only: dnsbl.json is not written and Unbound is not asked. The name is example.org and the user's
 address 192.0.2.1, both kept for documentation (RFC 2606, RFC 5737). The handler's safe mode is not read
-here: this looks at what it would give.
+here: this looks at what it would give. Switched off, the handler's class is no handler OPNsense takes
+(its base a plain class); PROBE in the environment gives this the class OPNsense would take where the web
+categories are on, so a later check can find it right again and switch them back on.
 """
 import json
 import os
@@ -32,11 +34,13 @@ FOLDER = '/usr/local/opnsense/scripts/unbound'
 ARCHIVE = 'selfcheck'
 NAME = 'example.org'
 USER = '192.0.2.1/32'
+PROBE = 'OS_BLOCKLISTS_SELFCHECK_PROBE'     # blocklists_ut1.PROBE
 
 
 def probe(folder):
     """'' where OPNsense's merge takes the handler's policies and names as it should, else why not."""
     sys.path.insert(0, folder)
+    os.environ[PROBE] = '1'
     try:
         from blocklists import BaseBlocklistHandler, BlocklistParser
         from blocklists import blocklists_ut1 as ut1

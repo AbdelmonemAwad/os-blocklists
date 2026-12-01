@@ -78,7 +78,7 @@ configctl filter reload > /dev/null 2>&1 || true
 # The self-check (selfcheck.py, 2026-12-01), as after every install or update of the plugin: detached, and
 # waiting for an install or update still going on - an image's first boot installs several plugins - to end.
 # A part whose assumption broke is switched off, one that was off and holds again switched back on.
-/usr/sbin/daemon -f /usr/local/opnsense/scripts/blocklists/selfcheck.py --after install --wait
+/usr/sbin/daemon -f /usr/local/opnsense/scripts/blocklists/selfcheck.py --after install --wait || true
 
 # What this install is, for the self-update: the commit, from a git checkout, or from the
 # .source-commit stamp that an xgs-image-builder image or the self-update leaves in the tree.

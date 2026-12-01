@@ -13,9 +13,13 @@
 # start/50-blocklists.
 #
 # It runs inside pkg's transaction, and the firmware run goes on after it - the web GUI restarted, a base
-# and kernel update, a reboot. So the check is started detached, and waits (--wait) until OPNsense's
-# firmware lock is free and pkg has ended; a reboot ends the wait, and the boot's check looks instead.
-# Nothing here can fail or hold up the update.
+# and kernel update, a reboot. So the check is started detached, and waits (--wait) until pkg has ended,
+# not for the firmware run: that holds its lock to the reboot, while the new OPNsense is in place once pkg
+# has ended - looked at then, the boot's first filter load already reads a part switched off. A reboot
+# before it ends the wait, and the boot's check looks instead. Nothing here can fail or hold up the update.
+#
+# Every plugin with a self-check carries hooks of its own, as pkg lets no two packages own one file; their
+# checks take one lock by the same name (selfcheck.py's SHARED_LOCK), and look one after another.
 
 S=/usr/local/opnsense/scripts/blocklists/selfcheck.py
 [ -x "${S}" ] || exit 0
