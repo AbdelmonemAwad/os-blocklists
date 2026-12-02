@@ -1089,6 +1089,71 @@ Tested by `tools/test-self-update.py`, which the checks run - releases made and 
 throwaway keys: what is taken and refused, and what an update installs - and on an XGS 3300 through the
 *Plugins* tab, with seven other plugins: [the plugins' signed releases, measured](https://github.com/AbdelmonemAwad/os-xgs-npu/blob/main/docs/measurements/signed-plugin-releases-2026-11-07.md).
 
+## Self-check and safe mode
+
+The plugin looks at what it relies on in OPNsense, and where a check finds an assumption broken, switches
+off only the part that rests on it (`selfcheck.py`, since 2026-12-01). It looks at boot, after updates of
+OPNsense's core package and after installs of the plugin; it does not look after an update of another
+package alone (Suricata or Unbound, say) until the next boot or the next of those.
+
+- **When.** At boot (`rc.syshook.d/start/50-blocklists`, after the filter is loaded and the services
+  started); after every update of OPNsense (`rc.syshook.d/update/50-blocklists`: OPNsense's core package
+  runs the `update` hooks at every install or update of it, from System: Firmware, the console or
+  `opnsense-update`); and after every install or update of the plugin (`pkg/post-install.sh`,
+  `install/install.sh`). Each is started detached and waits until pkg and the boot are over - after an
+  install, the firmware run too; after an update of OPNsense not the firmware run, which holds its lock
+  through a base and kernel update to its reboot, so the check looks before that reboot and the boot's
+  first filter load already reads what it switched off. Every hour while a part is off (cron), so one whose
+  checks pass again comes back on within the hour. By hand: `configctl blocklists selfcheck`. The checks of
+  the hooks and of cron take one lock by a name every plugin's self-check shares
+  (`/var/run/plugins-selfcheck.lock`), so at a boot or an update the plugins look one after another, not
+  all at once; each plugin carries its own hooks, as pkg lets no two packages own one file.
+- **What.** Each check names the part it switches off:
+  - *block rules* - the classes and functions the rules hook calls, and its rules rendered by OPNsense's
+    own classes in a dry run (`selfcheck.php`): each must be a quick block that matches its own table,
+    a "from inside" rule on the inside interfaces. A rule whose table OPNsense dropped would block
+    everything; one whose interface it dropped would be a rule of every interface. An error the hook
+    catches on the owner's lists fails it too.
+  - *IPS drops* - OPNsense's IDS settings (its IPS modes), where OPNsense has Suricata write its log, the
+    blocked alerts in that log read as the blocker reads them, and the firewall's own addresses
+    (`ifconfig`) and pf's states read as its guard reads them - what keeps the firewall and whoever manages
+    it from ever being blocked.
+  - *web categories* - OPNsense's own Unbound blocklist update run over the plugin's handler
+    (`selfcheck_unbound.py`), as the update would merge it.
+  - and, switching nothing off: OPNsense's files and the plugin's, pf on, configd, cron, Unbound and
+    Suricata where they are used, a pf table for each list, and Unbound holding the categories' policy.
+
+  A failed check of a part that is on is run once more, 30 seconds later, before the part is switched off:
+  a probe cut short on a loaded box, or `ifconfig` or `pfctl` not answering for a moment, switches nothing
+  off.
+- **Safe mode.** A part with a failed check is switched off, the rest go on and traffic passes: the rules
+  hook registers no rule and the filter is reloaded (the aliases stay, and block nothing); the IPS drops
+  enter nothing and `blocklists_ids` is emptied; the Unbound handler is no handler OPNsense takes - so a
+  change in how OPNsense calls its handlers stops nothing of the owner's - and Unbound's blocklist is
+  rebuilt without it, the owner's own lists as before. Should one of OPNsense's calls in the rules hook
+  fail before a check has run, the error is logged under `blocklists` and the filter reload goes on
+  without the plugin's rules.
+- **Where it shows.** OPNsense's status (the bell in the header) names the parts switched off and links
+  to the page. Each failed check of a part is an error line in the system log under `blocklists`, which
+  [os-xgs-npu](https://github.com/AbdelmonemAwad/os-xgs-npu)'s problem reporter, where it is installed,
+  takes for a report - sent, kept for the owner to send, or neither, as the owner chose there. A part
+  whose feature is not turned on (the IPS drops' blocking off, no web category applied) is switched off
+  all the same where its check fails, but is a warning in the log and is left out of the status; the
+  hourly look says a part still off as a notice, its error said once when it went off. The last run is
+  kept in `/var/db/os-blocklists/selfcheck.json`; where `/var` is in memory it is gone after a reboot,
+  so the first filter load of that boot registers the rules until the boot's check finds the parts again.
+- **Leaving it.** A part is switched back on by the first run in which every check of its own passes -
+  within the hour, at the next boot, after the next update of OPNsense or of the plugin, or a run by hand.
+  There is no switch to force it on: a check failing is the reason it is off, and what mends it is an
+  update.
+
+Tested by `tools/test-selfcheck.py` and `tools/test-selfcheck.php`, which the checks run, with stand-ins
+for OPNsense, pf, ifconfig and Suricata's log; and, by hand, `selfcheck.php`'s dry run against OPNsense
+core 26.7.10's own Firewall classes and `selfcheck_unbound.py` against its own Unbound blocklist package -
+both passing as they are, and both failing once the core's code was changed the way each guards against;
+with the web categories switched off, that package's own handler registration takes only the owner's
+lists. Not yet on an appliance.
+
 ## Where it fits
 
 It is one part of the [os-xgs-npu](https://github.com/AbdelmonemAwad/os-xgs-npu) project, which puts OPNsense on Sophos XGS hardware, and works the way its other plugins do: changes by pull request, a release installed from **XGS: Updates** (listed there since os-xgs-npu 0.1.0-alpha.8, and installed with the project's update since 0.1.0-alpha.8.2), its Arabic in [opnsense-arabic](https://github.com/AbdelmonemAwad/opnsense-arabic)'s catalogue.

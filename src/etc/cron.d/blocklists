@@ -31,6 +31,11 @@
 # 2026-11-19) - the Intrusion Detection's TLS log read every two seconds, and a user's connection cut where a
 # policy blocks the name it asks for. Off, or the TLS log without the server name, it reads config.xml and
 # exits; never turned on, it makes nothing.
+#
+# Every hour, while the self-check has a part switched off (selfcheck.py --after recheck, 2026-12-01): its
+# checks again, so a part whose checks pass again - one that failed for a moment on a loaded box, say -
+# comes back on within the hour, not at the next boot or update. With nothing off it reads its record and
+# exits; while an update, an install or the boot is going on, the next hour looks.
 
 * * * * * root /usr/local/opnsense/scripts/blocklists/cut.py > /dev/null 2>&1
 * * * * * root /usr/local/opnsense/scripts/blocklists/ja4_cut.py --for 58 > /dev/null 2>&1
@@ -38,3 +43,4 @@
 */5 * * * * root /usr/local/opnsense/scripts/blocklists/categories.py > /dev/null 2>&1
 * * * * * root /usr/local/opnsense/scripts/blocklists/ids_list.py --for 58 > /dev/null 2>&1
 * * * * * root /usr/local/opnsense/scripts/blocklists/sni_cut.py --for 58 > /dev/null 2>&1
+41 * * * * root /usr/local/opnsense/scripts/blocklists/selfcheck.py --after recheck > /dev/null 2>&1

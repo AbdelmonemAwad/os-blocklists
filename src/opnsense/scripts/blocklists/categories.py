@@ -91,6 +91,8 @@ import urllib.request
 import xml.etree.ElementTree as ET
 import zlib
 
+import safemode     # beside this script; it imports nothing of the plugin's
+
 CONFIG = '/conf/config.xml'
 HERE = os.path.dirname(os.path.abspath(__file__))
 SHIPPED = os.path.join(HERE, 'categories.json')
@@ -145,6 +147,11 @@ TEXT = re.compile(r'[^\x20-\x7e\u00a0-\uffff]')
 def T(text, *args):
     """A text for the page: a msgid of the catalogue and what fills its %s, each a value or a T()."""
     return {'text': text, 'args': list(args)}
+
+
+# what the page says of a part the self-check switched off (selfcheck.py, safemode.py; 2026-12-01): the web
+# categories here, what the IPS drops in ids_list.py
+SAFE_MODE = T('switched off by the self-check: something it relies on in OPNsense changed. It is switched on again when a later check passes: every hour, and at the next boot or update.')
 
 
 def data_text(text):
@@ -1029,7 +1036,8 @@ def page(conf, entries=None, status=None):
         'refused': status.get('refused') if isinstance(status.get('refused'), dict) else {},  # cid: T()
         'exceptions': (conf or {}).get('exceptions') or [],
         'names': sum(held.values()), 'memory': sum(held.values()) * per_name, 'bytes_per_name': per_name,
-        'message': status.get('message') if isinstance(status.get('message'), list) else [], 'busy': busy(),
+        'message': [SAFE_MODE] if safemode.off('categories') else (
+            status.get('message') if isinstance(status.get('message'), list) else []), 'busy': busy(),
         'unbound': bool((conf or {}).get('unbound')), 'handler': os.path.isfile(HANDLER),
         'users': {'addresses': mine.get('addresses') or 0, 'entries': their, 'memory': their * per_name,
                   'changed': stamp(mine['changed']) if isinstance(mine.get('changed'), int) else '',
@@ -1055,6 +1063,14 @@ def take(lock, wait):
 
 def main(argv):
     mode = 'installed' if '--installed' in argv else ('apply' if '--apply' in argv else 'cron')
+    if safemode.off('categories'):
+        # switched off by the self-check: nothing fetched, nothing given to Unbound, its blocklist rebuilt
+        # without the plugin's policy by the self-check itself, and again by it when it switches them on
+        if mode == 'installed':
+            print("Block Lists: web categories: switched off by the self-check: Unbound's blocklist left as it is")
+        else:
+            print(json.dumps({'message': english([SAFE_MODE])}))
+        return 0
     try:
         if not os.path.isdir(STATE_DIR):
             # where no category was ever applied, and none is chosen now: nothing made - no folder, no

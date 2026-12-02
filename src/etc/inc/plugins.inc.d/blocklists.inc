@@ -110,84 +110,131 @@ function blocklists_inside(Plugin $fw)
     return $inside;
 }
 
+/*
+ * SAFE MODE (2026-12-01). The self-check (scripts/blocklists/selfcheck.py) runs at boot and after every
+ * update of OPNsense or of this plugin. It renders these rules through OPNsense's own classes, as the next
+ * filter reload would (selfcheck.php), and looks at the classes and functions called here. Where a rule
+ * would not be what this file means - a quick block that names its own table, a "from inside" one on
+ * interfaces - or something called here is gone, it switches the rules off in its record, and this
+ * registers none until a later run finds them right again. The lists' aliases stay, and block nothing.
+ * Should a call of OPNsense's fail all the same - an update that changed it, before the self-check ran -
+ * the error is logged and the reload goes on without these rules: uncaught, it stopped the whole filter
+ * reload (plugins.inc's plugins_firewall() catches nothing), every rule of the firewall's with it. It is
+ * logged under the plugin's own name, blocklists, as the self-check's errors are - os-xgs-npu's problem
+ * reporter reads that name, not the "opnsense" the filter reload logs under - and kept in
+ * $GLOBALS['blocklists_rules_error'], which the self-check's dry run reads: an error raised only for the
+ * owner's own lists fails its rules-render check too.
+ */
+function blocklists_rules_off()
+{
+    $path = defined('BLOCKLISTS_SELFCHECK') ? BLOCKLISTS_SELFCHECK : '/var/db/os-blocklists/selfcheck.json';
+    if ($path === '' || !is_readable($path)) {
+        return false;
+    }
+    $record = json_decode((string)@file_get_contents($path), true);
+    return is_array($record) && is_array($record['off'] ?? null) && is_array($record['off']['rules'] ?? null);
+}
+
+/*
+ * One alias's rules: for each family its proto names (none, both), a "from inside" rule first where it is
+ * a command-and-control list ($c2), both ways are blocked and an interface is inside, then "in", then
+ * "out" where both ways are blocked. selfcheck.php registers the same for a list of its own, to see how
+ * OPNsense writes them.
+ */
+function blocklists_alias_rules(Plugin $fw, $name, $proto, $both, $log, $c2, $inside)
+{
+    $families = [];
+    if ($proto === '' || strpos($proto, 'IPv4') !== false) {
+        $families[] = 'inet';
+    }
+    if ($proto === '' || strpos($proto, 'IPv6') !== false) {
+        $families[] = 'inet6';
+    }
+    foreach ($families as $family) {
+        if ($both && $c2 && $inside !== '') {
+            $fw->registerFilterRule(1, [
+                'ipprotocol' => $family,
+                'descr' => 'Block Lists: ' . $name . ' from inside',
+                'interface' => $inside,
+                'to' => '<' . $name . '>',
+                'direction' => 'in',
+                'type' => 'block',
+                'log' => true,
+                'quick' => true,
+            ]);
+        }
+        $fw->registerFilterRule(1, [
+            'ipprotocol' => $family,
+            'descr' => 'Block Lists: ' . $name . ' in',
+            'from' => '<' . $name . '>',
+            'direction' => 'in',
+            'type' => 'block',
+            'log' => $log,
+            'quick' => true,
+        ]);
+        if ($both) {
+            $fw->registerFilterRule(1, [
+                'ipprotocol' => $family,
+                'descr' => 'Block Lists: ' . $name . ' out',
+                'to' => '<' . $name . '>',
+                'direction' => 'out',
+                'type' => 'block',
+                'log' => $log,
+                'quick' => true,
+            ]);
+        }
+    }
+}
+
 function blocklists_firewall(Plugin $fw)
 {
     global $config;
 
     $general = $config['OPNsense']['BlockLists']['general'] ?? [];
-    if (($general['enabled'] ?? '1') !== '1') {
+    if (($general['enabled'] ?? '1') !== '1' || blocklists_rules_off()) {
         return;
     }
-    $both = ($general['direction'] ?? 'both') === 'both';
-    $log = ($general['log'] ?? '0') === '1';
-    $inside = $both ? implode(',', blocklists_inside($fw)) : '';
+    try {
+        $both = ($general['direction'] ?? 'both') === 'both';
+        $log = ($general['log'] ?? '0') === '1';
+        $inside = $both ? implode(',', blocklists_inside($fw)) : '';
 
-    /*
-     * Only the names this plugin makes are its own - the set apply.php, cut.py and status.py use too.
-     * Until 2026-10-29 every alias named blocklists_* was blocked here, so one of the owner's by such a
-     * name - a list of exceptions, say - was blocked both ways before his own rules.
-     */
-    $owned = ['blocklists_countries' => true];
-    $c2 = [];
-    $path = defined('BLOCKLISTS_FEEDS') ? BLOCKLISTS_FEEDS : '/usr/local/opnsense/scripts/blocklists/feeds.json';
-    $feeds = json_decode((string)@file_get_contents($path), true);
-    if (is_array($feeds)) {
-        foreach ($feeds as $id => $feed) {
-            $owned['blocklists_' . $id] = true;
-            if (is_array($feed) && ($feed['c2'] ?? false) === true) {
-                $c2['blocklists_' . $id] = true;
+        /*
+         * Only the names this plugin makes are its own - the set apply.php, cut.py and status.py use too.
+         * Until 2026-10-29 every alias named blocklists_* was blocked here, so one of the owner's by such a
+         * name - a list of exceptions, say - was blocked both ways before his own rules.
+         */
+        $owned = ['blocklists_countries' => true];
+        $c2 = [];
+        $path = defined('BLOCKLISTS_FEEDS') ? BLOCKLISTS_FEEDS : '/usr/local/opnsense/scripts/blocklists/feeds.json';
+        $feeds = json_decode((string)@file_get_contents($path), true);
+        if (is_array($feeds)) {
+            foreach ($feeds as $id => $feed) {
+                $owned['blocklists_' . $id] = true;
+                if (is_array($feed) && ($feed['c2'] ?? false) === true) {
+                    $c2['blocklists_' . $id] = true;
+                }
             }
+        } else {
+            syslog(LOG_ERR, 'Block Lists: feeds.json could not be read; only the countries are blocked');
         }
-    } else {
-        syslog(LOG_ERR, 'Block Lists: feeds.json could not be read; only the countries are blocked');
-    }
 
-    foreach ((new Alias())->aliases->alias->iterateItems() as $alias) {
-        $name = (string)$alias->name;
-        if (!isset($owned[$name]) || (string)$alias->enabled !== '1') {
-            continue;
-        }
-        $proto = (string)$alias->proto;
-        $families = [];
-        if ($proto === '' || strpos($proto, 'IPv4') !== false) {
-            $families[] = 'inet';
-        }
-        if ($proto === '' || strpos($proto, 'IPv6') !== false) {
-            $families[] = 'inet6';
-        }
-        foreach ($families as $family) {
-            if ($both && isset($c2[$name]) && $inside !== '') {
-                $fw->registerFilterRule(1, [
-                    'ipprotocol' => $family,
-                    'descr' => 'Block Lists: ' . $name . ' from inside',
-                    'interface' => $inside,
-                    'to' => '<' . $name . '>',
-                    'direction' => 'in',
-                    'type' => 'block',
-                    'log' => true,
-                    'quick' => true,
-                ]);
+        foreach ((new Alias())->aliases->alias->iterateItems() as $alias) {
+            $name = (string)$alias->name;
+            if (!isset($owned[$name]) || (string)$alias->enabled !== '1') {
+                continue;
             }
-            $fw->registerFilterRule(1, [
-                'ipprotocol' => $family,
-                'descr' => 'Block Lists: ' . $name . ' in',
-                'from' => '<' . $name . '>',
-                'direction' => 'in',
-                'type' => 'block',
-                'log' => $log,
-                'quick' => true,
-            ]);
-            if ($both) {
-                $fw->registerFilterRule(1, [
-                    'ipprotocol' => $family,
-                    'descr' => 'Block Lists: ' . $name . ' out',
-                    'to' => '<' . $name . '>',
-                    'direction' => 'out',
-                    'type' => 'block',
-                    'log' => $log,
-                    'quick' => true,
-                ]);
-            }
+            blocklists_alias_rules($fw, $name, (string)$alias->proto, $both, $log, isset($c2[$name]), $inside);
+        }
+    } catch (\Throwable $e) {
+        $GLOBALS['blocklists_rules_error'] = $e->getMessage();
+        openlog('blocklists', LOG_ODELAY, LOG_DAEMON);
+        syslog(LOG_ERR, 'Block Lists: the block rules were not registered: ' . $e->getMessage());
+        /* the ident the filter reload logs under again (config.inc's reopenlog(), as auth.inc does) */
+        if (function_exists('reopenlog')) {
+            reopenlog();
+        } else {
+            closelog();
         }
     }
 }

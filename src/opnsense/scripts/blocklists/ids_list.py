@@ -80,6 +80,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import categories                                                        # noqa: E402
 import cut                                                               # noqa: E402
 import ja4_cut                                                           # noqa: E402
+import safemode                                                          # noqa: E402
 from categories import T, english                                       # noqa: E402
 
 CONFIG = '/conf/config.xml'
@@ -216,7 +217,7 @@ def texts(root, *paths):
 
 
 def settings(path=None):
-    """What config.xml says: {'read', 'on', 'minutes', 'outside', 'never' (networks), 'cut', 'problem'
+    """What config.xml says: {'read', 'on', 'wanted', 'minutes', 'outside', 'never' (networks), 'cut', 'problem'
     (T or None), 'alias' ('ready', 'missing', 'off', 'not external'), 'root' (the tree, or None)}."""
     try:
         root = ET.parse(path or CONFIG).getroot()
@@ -239,6 +240,11 @@ def settings(path=None):
         problem = T('the Intrusion Detection is off: nothing is dropped, so nothing is entered')
     elif (ids.findtext('mode') or '').strip() not in IPS_MODES and (ids.findtext('ips') or '0').strip() != '1':
         problem = T('the Intrusion Detection is in IDS mode, which drops nothing: nothing is entered')
+    # safe mode (selfcheck.py, 2026-12-01): what this reads changed - nothing enters, and what is held leaves,
+    # as when it is turned off, until a later self-check finds it as it was
+    held = safemode.off('ids') is not None
+    if held:
+        problem = categories.SAFE_MODE
     alias = next((a for a in root.findall('OPNsense/Firewall/Alias/aliases/alias') if a.findtext('name') == ALIAS), None)
     if alias is None:
         state = 'missing'
@@ -248,7 +254,9 @@ def settings(path=None):
         state = 'not external'
     else:
         state = 'ready'
-    return {'read': True, 'on': value('enabled', '1') == '1' and value('ids', '0') == '1',
+    # wanted: turned on by the owner, whatever the safe mode (the self-check's in_use() reads it)
+    wanted = value('enabled', '1') == '1' and value('ids', '0') == '1'
+    return {'read': True, 'on': wanted and not held, 'wanted': wanted,
             'minutes': minutes, 'outside': value('ids_outside', '1') != '0', 'never': networks_in(value('ids_never', '')),
             'cut': value('cut', '0') == '1', 'problem': problem, 'alias': state, 'root': root}
 
@@ -614,6 +622,8 @@ class Watch:
             m = os.stat(CONFIG).st_mtime
         except OSError:
             m = None
+        # and the self-check's record: switched off by it, this stops within a reading, not at the next minute
+        m = (m, safemode.since())
         if m != self.config_mtime or self.conf is None:
             self.config_mtime, self.conf = m, settings()
             self.guard.configure(self.conf['root'])

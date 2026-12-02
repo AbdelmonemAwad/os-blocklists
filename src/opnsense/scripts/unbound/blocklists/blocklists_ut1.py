@@ -39,6 +39,17 @@ Every name given is checked as OPNsense's own handler checks one (domain_pattern
 address is never given as a name. Never stops the update: a file that is missing, a link, too large or
 unreadable is left out, the others given; what cannot be read is said in Unbound's log; and adult is
 refused whatever ACTIVE says (decision d2).
+
+SAFE MODE (2026-12-01): where the plugin's self-check (scripts/blocklists/selfcheck.py) switched the web
+categories off - a run of it at boot or after an update found OPNsense's blocklist update no longer takes
+this handler as it is - the class is no handler OPNsense takes: its base is a plain class (SAFEMODE, read
+at import), so OPNsense neither makes nor calls it, and Unbound's blocklist is rebuilt without it, the
+owner's own lists as before. A change in how OPNsense makes or calls its handlers - what the self-check
+found - then stops nothing of the owner's. Made all the same, it gives nothing. Nor does it stop OPNsense's
+update where OPNsense's base class is no longer where it is imported from: OPNsense imports every module of
+this folder, an error in one stops the update for all of them, so the import falls back to the same plain
+class. The self-check's own look at this handler (selfcheck_unbound.py) sets PROBE in its environment, and
+is given the class OPNsense would take where the web categories are on.
 """
 import hashlib
 import ipaddress
@@ -48,9 +59,16 @@ import re
 import stat
 import syslog
 
-from . import BaseBlocklistHandler
+try:
+    from . import BaseBlocklistHandler
+except ImportError:         # not a handler OPNsense takes, and no error stopping its update: see the top
+    BaseBlocklistHandler = object
 
 ACTIVE = '/var/db/os-blocklists/categories/unbound.json'
+# the self-check's record: its "off" names the parts it switched off (scripts/blocklists/safemode.py)
+SAFEMODE = '/var/db/os-blocklists/selfcheck.json'
+# set by the self-check's look at this handler (selfcheck_unbound.py), which looks at it as when switched on
+PROBE = 'OS_BLOCKLISTS_SELFCHECK_PROBE'
 DATA = '/var/db/os-blocklists/categories'
 # this plugin's policies, the same at every update: Unbound's reporting and the plugin's Lookup tab name
 # them; the one for every client, and those of the web policies by user, whose ids share its first four parts
@@ -99,6 +117,21 @@ def log(priority, message):
         syslog.syslog(priority, 'blocklist: os-blocklists categories: %s' % message)
     except Exception:
         pass
+
+
+def switched_off():
+    """Whether the self-check switched the web categories off (SAFEMODE's "off" holds "categories")."""
+    try:
+        with open(SAFEMODE, encoding='utf-8') as handle:
+            parts = json.load(handle).get('off')
+    except (OSError, ValueError, AttributeError):
+        return False
+    return isinstance(parts, dict) and isinstance(parts.get('categories'), dict)
+
+
+# switched off by the self-check: no handler OPNsense takes (see the top)
+if switched_off() and not os.environ.get(PROBE):
+    BaseBlocklistHandler = object
 
 
 def users_policy(archive, family):
@@ -215,6 +248,9 @@ class UT1BlocklistHandler(BaseBlocklistHandler):
             super().__init__(ACTIVE)
         except Exception as e:      # an interface of OPNsense's that changed: this handler gives nothing
             log(syslog.LOG_ERR, 'not started: %s' % e)
+            self.categories, self.exceptions, self.users, self.stamp = {}, [], {}, ''
+        if switched_off():
+            log(syslog.LOG_NOTICE, 'nothing given: switched off by the self-check of os-blocklists')
             self.categories, self.exceptions, self.users, self.stamp = {}, [], {}, ''
         self.priority = PRIORITY
 

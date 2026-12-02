@@ -123,6 +123,21 @@ jobs:
       - name: The page draws the web policies
         run: python3 tools/test-page.py
 
+      # The self-check (selfcheck.py, 2026-12-01): a part off while a check of its own fails and back on
+      # when they pass, nothing else switched; what it reads - OPNsense's IDS model and Suricata template,
+      # eve.json's blocked alerts, ifconfig and pf's states as the IPS drops' guard reads them - with
+      # stand-ins; OPNsense's Unbound merge run over the handler; the IPS drops, the web categories and the
+      # handler giving nothing while switched off; where the hooks and installers start it.
+      - name: The self-check switches off what it finds broken, and only that
+        run: python3 tools/test-selfcheck.py
+
+      # Its PHP side: selfcheck.php's dry run of the rules hook through a stand-in of OPNsense's
+      # Firewall\Plugin - passing as 26.7 writes the rules, failing where a table or an interface is
+      # dropped - the hook registering nothing while the rules are off and catching an error of
+      # OPNsense's, and the warning in OPNsense's status.
+      - name: The rules switched off by the self-check, and the warning that says so
+        run: php tools/test-selfcheck.php
+
       # Every file the installer lays down is removed by the uninstaller, and none of OPNsense's with it:
       # the web categories' handler sits in OPNsense's own folder of Unbound handlers.
       - name: The removal takes everything of the plugin's, and nothing of OPNsense's
