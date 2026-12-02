@@ -242,6 +242,7 @@ namespace {
             'wan' => ['if' => 'igb0', 'ipaddr' => 'dhcp', 'ipaddrv6' => 'dhcp6', 'gateway' => '198.51.100.1'],
         ];
         $fw->gateways = new \OPNsense\Routing\Gateways([['name' => 'WAN_DHCP', 'interface' => 'wan']]);
+        $fw->gateways->fails = !empty($GLOBALS['gateways_fail']);
         return $fw;
     }
 
@@ -334,6 +335,14 @@ EOT;
         'render: the hook stopping on the owner\'s lists, caught - failed all the same: ' . json_encode($got));
     \OPNsense\Firewall\Alias::$fails = false;
     check(blocklists_selfcheck_render() === [], 'render: the hook no longer stopping - passes again, nothing kept from before');
+    /* the hook stopping where the dry run's own list is rendered too (blocklists_inside(): OPNsense's gateways
+       renamed, the lab of 2026-12-02): said as the hook's, the dry run not stopped by it */
+    $GLOBALS['gateways_fail'] = true;
+    $got = blocklists_selfcheck_render();
+    check($got === ["the rules hook stopped on the owner's lists: Call to undefined method OPNsense\Routing\Gateways::getGateways()"],
+        'render: the hook stopping in blocklists_inside(), which the dry run calls too - said as the hook\'s: ' . json_encode($got));
+    $GLOBALS['gateways_fail'] = false;
+    check(blocklists_selfcheck_render() === [], 'render: the gateways back - passes again');
 
     /* the rules hook: none while the self-check has them off */
     function hook_rules()

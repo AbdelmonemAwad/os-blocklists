@@ -115,16 +115,25 @@ function blocklists_selfcheck_render()
     unset($GLOBALS['blocklists_rules_error']);
     blocklists_firewall($fw);
     $stopped = $GLOBALS['blocklists_rules_error'] ?? null;
-    $inside = implode(',', blocklists_inside($fw));
-    blocklists_alias_rules($fw, BLOCKLISTS_SELFCHECK_TABLE, '', true, false, true, $inside);
-    $problems = blocklists_selfcheck_lines($fw->outputFilterRules(), $seen);
+    $problems = [];
+    try {
+        $inside = implode(',', blocklists_inside($fw));
+        blocklists_alias_rules($fw, BLOCKLISTS_SELFCHECK_TABLE, '', true, false, true, $inside);
+        $problems = blocklists_selfcheck_lines($fw->outputFilterRules(), $seen);
+        if ($seen['in'] === 0 || $seen['out'] === 0) {
+            $problems[] = 'OPNsense wrote none of the rules it was given, or wrote them otherwise';
+        } elseif ($inside !== '' && $seen['from inside'] === 0) {
+            $problems[] = 'OPNsense wrote no "from inside" rule on the inside interfaces (' . $inside . ')';
+        }
+    } catch (\Throwable $e) {
+        /* what the hook stopped on can stop this list of its own too - blocklists_inside() is called for
+           both: said once, as the hook's (the lab, 2026-12-02); an error of this list's alone is its own */
+        if ($stopped === null) {
+            throw $e;
+        }
+    }
     if ($stopped !== null) {
         array_unshift($problems, "the rules hook stopped on the owner's lists: " . $stopped);
-    }
-    if ($seen['in'] === 0 || $seen['out'] === 0) {
-        $problems[] = 'OPNsense wrote none of the rules it was given, or wrote them otherwise';
-    } elseif ($inside !== '' && $seen['from inside'] === 0) {
-        $problems[] = 'OPNsense wrote no "from inside" rule on the inside interfaces (' . $inside . ')';
     }
     return $problems;
 }
