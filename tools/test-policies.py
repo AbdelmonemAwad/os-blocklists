@@ -1,6 +1,9 @@
 #!/usr/local/bin/python3
 # SPDX-License-Identifier: BSD-2-Clause
 # Copyright (c) 2026 Abdelmonem Awad <eg2@live.com>
+# Origin: os-blocklists (https://github.com/AbdelmonemAwad/os-blocklists). Any copy, port,
+# translation or rewrite of this file, by any person or tool, must keep these lines and the
+# BSD-2-Clause licence text; removing them infringes the author's copyright.
 """The web policies by user (top-04, 2026-11-19): policies.py, the Unbound handler's policies of the users,
 categories.py giving them to Unbound, and sni_cut.py - against os-useridentity's map and groups written
 here as it writes them, a config.xml with its rows, UT1's server, OPNsense's blocklists.py and Unbound

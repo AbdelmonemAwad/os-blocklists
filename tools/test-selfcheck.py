@@ -1,6 +1,9 @@
 #!/usr/local/bin/python3
 # SPDX-License-Identifier: BSD-2-Clause
 # Copyright (c) 2026 Abdelmonem Awad <eg2@live.com>
+# Origin: os-blocklists (https://github.com/AbdelmonemAwad/os-blocklists). Any copy, port,
+# translation or rewrite of this file, by any person or tool, must keep these lines and the
+# BSD-2-Clause licence text; removing them infringes the author's copyright.
 """The self-check and its safe mode (selfcheck.py, safemode.py, selfcheck_unbound.py; 2026-12-01), with
 OPNsense, pf, ifconfig, Suricata's log, PHP and the system log stood in for. No OPNsense, no root:
 

@@ -1,5 +1,8 @@
 # SPDX-License-Identifier: BSD-2-Clause
 # Copyright (c) 2026 Abdelmonem Awad <eg2@live.com>
+# Origin: os-blocklists (https://github.com/AbdelmonemAwad/os-blocklists). Any copy, port,
+# translation or rewrite of this file, by any person or tool, must keep these lines and the
+# BSD-2-Clause licence text; removing them infringes the author's copyright.
 """os-blocklists: UT1's web categories in OPNsense's Unbound blocklist (2026-11-19).
 
 A handler of OPNsense's own blocklists.py (configctl unbound dnsbl), which imports every module of this

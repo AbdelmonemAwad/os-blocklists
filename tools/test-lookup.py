@@ -1,6 +1,9 @@
 #!/usr/local/bin/python3
 # SPDX-License-Identifier: BSD-2-Clause
 # Copyright (c) 2026 Abdelmonem Awad <eg2@live.com>
+# Origin: os-blocklists (https://github.com/AbdelmonemAwad/os-blocklists). Any copy, port,
+# translation or rewrite of this file, by any person or tool, must keep these lines and the
+# BSD-2-Clause licence text; removing them infringes the author's copyright.
 """lookup.py - where a name or an address is held, for the page's Lookup tab (2026-11-19) - with
 fixtures: the web categories' files, an Unbound dnsbl.json as OPNsense writes it, and a stand-in for
 pfctl. No OPNsense, no root:
