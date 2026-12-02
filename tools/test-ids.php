@@ -3,6 +3,9 @@
 /*
  * SPDX-License-Identifier: BSD-2-Clause
  * Copyright (c) 2026 Abdelmonem Awad <eg2@live.com>
+ * Origin: os-blocklists (https://github.com/AbdelmonemAwad/os-blocklists). Any copy, port,
+ * translation or rewrite of this file, by any person or tool, must keep these lines and the
+ * BSD-2-Clause licence text; removing them infringes the author's copyright.
  *
  * What the IPS drops (ff-10, 2026-11-19) on the PHP side: apply.php makes the alias blocklists_ids, an
  * external one, while "Block what the IPS drops" is on, and removes it when it is off or Block Lists is;

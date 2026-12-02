@@ -1,6 +1,9 @@
 {#
  # SPDX-License-Identifier: BSD-2-Clause
  # Copyright (c) 2026 Abdelmonem Awad <eg2@live.com>
+ # Origin: os-blocklists (https://github.com/AbdelmonemAwad/os-blocklists). Any copy, port,
+ # translation or rewrite of this file, by any person or tool, must keep these lines and the
+ # BSD-2-Clause licence text; removing them infringes the author's copyright.
  #
  # Firewall: Block Lists (XGS: Block Lists when os-xgs-npu is installed) - the address lists, the
  # countries, the DNS lists, UT1's web categories and the web policies by user, the JA4 fingerprints and

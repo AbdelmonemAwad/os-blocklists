@@ -1,6 +1,9 @@
 #!/usr/local/bin/python3
 # SPDX-License-Identifier: BSD-2-Clause
 # Copyright (c) 2026 Abdelmonem Awad <eg2@live.com>
+# Origin: os-blocklists (https://github.com/AbdelmonemAwad/os-blocklists). Any copy, port,
+# translation or rewrite of this file, by any person or tool, must keep these lines and the
+# BSD-2-Clause licence text; removing them infringes the author's copyright.
 """cut.py and ja4_cut.py with os-xgs-npu's hardware drop: a fake hwdrop.py, in a temporary folder of its
 own, stands in for /usr/local/opnsense/scripts/xgs/hwdrop.py, and pfctl and logger are stand-ins too.
 No OPNsense, no network, no root:

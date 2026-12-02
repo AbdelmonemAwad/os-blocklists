@@ -1,6 +1,9 @@
 #!/usr/local/bin/python3
 # SPDX-License-Identifier: BSD-2-Clause
 # Copyright (c) 2026 Abdelmonem Awad <eg2@live.com>
+# Origin: os-blocklists (https://github.com/AbdelmonemAwad/os-blocklists). Any copy, port,
+# translation or rewrite of this file, by any person or tool, must keep these lines and the
+# BSD-2-Clause licence text; removing them infringes the author's copyright.
 """The web policies by user (top-04, 2026-11-19): who each policy holds now, from what os-useridentity
 publishes - for Unbound's blocklist (categories.py and its handler) and for the cut by server name
 (sni_cut.py) - and, run, what the page's grid shows of them.

@@ -3,6 +3,9 @@
 /*
  * SPDX-License-Identifier: BSD-2-Clause
  * Copyright (c) 2026 Abdelmonem Awad <eg2@live.com>
+ * Origin: os-blocklists (https://github.com/AbdelmonemAwad/os-blocklists). Any copy, port,
+ * translation or rewrite of this file, by any person or tool, must keep these lines and the
+ * BSD-2-Clause licence text; removing them infringes the author's copyright.
  *
  * How often each feed's alias is fetched again (scripts/blocklists/updatefreq.php), for every feed of
  * feeds.json and every choice of the page, as OPNsense 26.7's alias updater turns it into seconds

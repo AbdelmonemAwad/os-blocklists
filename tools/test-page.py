@@ -1,6 +1,9 @@
 #!/usr/local/bin/python3
 # SPDX-License-Identifier: BSD-2-Clause
 # Copyright (c) 2026 Abdelmonem Awad <eg2@live.com>
+# Origin: os-blocklists (https://github.com/AbdelmonemAwad/os-blocklists). Any copy, port,
+# translation or rewrite of this file, by any person or tool, must keep these lines and the
+# BSD-2-Clause licence text; removing them infringes the author's copyright.
 """The page's script (index.volt), run under node with a stand-in for jQuery and OPNsense's page helpers -
 the Web policies tab (2026-11-19) above all: its lines drawn from a status as status.py and the service
 controller give it (on, off, User Identity not installed, a reason no one is held, the TLS log without the
