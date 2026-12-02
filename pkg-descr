@@ -10,6 +10,15 @@ address are cut, and on a Sophos XGS taken out of the coprocessor.
 Plugin Changelog
 ================
 
+1.0.6
+
+* Self-check at boot and after updates, and a safe mode for the part whose
+  assumption broke
+* Source headers put right and checked, each release saved at Software
+  Heritage, and where the scripts come from in their usage
+* Official source and credit: a notice in the README, the full text in
+  NOTICE, and the origin lines in each source file's header
+
 1.0.5
 
 * Phase 4: web policies by user and group: UT1's web categories
