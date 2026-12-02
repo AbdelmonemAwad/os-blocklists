@@ -355,9 +355,10 @@ def files():
 
 
 def running(*names):
-    """Whether a process of one of these names runs (pgrep -x)."""
+    """Whether a process of one of these names runs (pgrep -x). -a: FreeBSD's pgrep leaves out its own
+    ancestors unless told, and cron is one of the hourly look's, as configd is of a run by configctl."""
     try:
-        return run([PGREP, '-x'] + list(names), timeout=10).returncode == 0
+        return run([PGREP, '-a', '-x'] + list(names), timeout=10).returncode == 0
     except (OSError, subprocess.SubprocessError):
         return False
 
@@ -376,7 +377,7 @@ def services():
     except (OSError, subprocess.SubprocessError) as e:
         reasons.append('pfctl could not be run: %s' % e)
     try:
-        if run([PGREP, '-f', 'configd.py'], timeout=10).returncode != 0:
+        if run([PGREP, '-a', '-f', 'configd.py'], timeout=10).returncode != 0:
             reasons.append('configd is not running')
     except (OSError, subprocess.SubprocessError):
         reasons.append('pgrep could not be run')

@@ -779,6 +779,23 @@ def test_checks(tmp):
     check(selfcheck.unbound_handler() == '', 'unbound-handler: the probe passing')
     selfcheck.run = lambda argv, timeout=60, **kw: Done('Traceback')
     check('gave no answer' in selfcheck.unbound_handler(), 'unbound-handler: no answer - failed')
+    # services: what runs is looked for among the check's own ancestors too - configd is one of a run by
+    # configctl, cron of the hourly look, and FreeBSD's pgrep leaves them out unless given -a
+    asked = []
+
+    def ancestors_only(argv, timeout=60, **kw):
+        asked.append(argv)
+        if argv[0] == selfcheck.PGREP:
+            return Done('', 0 if '-a' in argv else 1)
+        return Done('Status: Enabled for 0 days 00:10:00\n')
+    selfcheck.run = ancestors_only
+    check(selfcheck.services() == '', 'services: configd and cron found though they are the check\'s own ancestors: %r'
+          % (selfcheck.services(),))
+    check(all('-a' in argv for argv in asked if argv[0] == selfcheck.PGREP) and len(asked) >= 3,
+          'services: every pgrep counts the check\'s ancestors (-a)')
+    selfcheck.run = lambda argv, timeout=60, **kw: Done('', 1) if argv[0] == selfcheck.PGREP else Done('Status: Enabled\n')
+    check(selfcheck.services().startswith('configd is not running; cron is not running'), 'services: neither running - both said: %r'
+          % (selfcheck.services(),))
 
     # tables: a pf table for each alias of the plugin's switched on
     config = os.path.join(tmp, 'tables.xml')
