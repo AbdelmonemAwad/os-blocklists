@@ -12,13 +12,17 @@ Plugin Changelog
 
 1.0.6
 
-* Self-check at boot and after updates, and a safe mode for the part whose
-  assumption broke
-* Source headers put right and checked, each release saved at Software
-  Heritage, and where the scripts come from in their usage
-* Official source and credit: a notice in the README, the full text in
-  NOTICE, and the origin lines in each source file's header
-* Origin lines made stricter, and the notices with them
+* A self-check at boot, after every update of OPNsense or of the plugin,
+  and every hour while a part is off. Where a check finds an assumption
+  about OPNsense broken, only the part that rests on it is switched off
+  - the block rules, the IPS drops or the web categories - and
+  OPNsense's status says which; the other parts and traffic go on, and
+  the part comes back on at the first later check that passes
+* The rules hook no longer stops the whole filter reload when it fails:
+  the reload goes on without the plugin's rules, and the error is logged
+  under blocklists
+* Every source file names where it comes from and carries the project's
+  notice
 
 1.0.5
 
