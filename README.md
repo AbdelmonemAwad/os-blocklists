@@ -1165,7 +1165,12 @@ for OPNsense, pf, ifconfig and Suricata's log; and, by hand, `selfcheck.php`'s d
 core 26.7.10's own Firewall classes and `selfcheck_unbound.py` against its own Unbound blocklist package -
 both passing as they are, and both failing once the core's code was changed the way each guards against;
 with the web categories switched off, that package's own handler registration takes only the owner's
-lists. Not yet on an appliance.
+lists. On an appliance, before release 1.0.6: installed from its pull request
+([#23](https://github.com/AbdelmonemAwad/os-blocklists/pull/23)) on an XGS 3300 with OPNsense 26.7.10,
+as an owner installs it, each part's assumption broken on purpose switched off only that part, with no
+ping lost through the firewall and OPNsense's status naming it, and the next passing check switched it
+on again; a reboot with the rules off kept them off. Not tried: `/var` in memory, and an update of
+another package alone, which runs no hook (the next boot or update looks).
 
 ## Where it fits
 
