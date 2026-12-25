@@ -32,24 +32,33 @@
 
 # Block Lists for OPNsense
 
-Block lists in one place: addresses, DNS names, UT1's web categories - for every client, and since 2026-11-19 by user, for the users User Identity (os-useridentity) names - countries and JA4 fingerprints of TLS clients, gathered into one page - and on a Sophos XGS ~~cut by the coprocessor in hardware~~ a cut connection dropped on the coprocessor at once where os-xgs-npu's "Cut in hardware" is on and outbound is blocked too, and else taken out of it with its state (the coprocessor holds no address list of its own to block by - os-xgs-npu's hardware-drop research, issue 519).
+Block lists in one place: addresses, DNS names, UT1's web categories - for every client, and since 2026-11-19 by user, for the users User Identity (os-useridentity) names - countries and JA4 fingerprints of TLS clients, gathered into one page - and on a Sophos XGS a cut connection dropped on the coprocessor at once where os-xgs-npu's "Cut in hardware" is on and outbound is blocked too, and else taken out of it with its state (the coprocessor holds no address list of its own to block by - os-xgs-npu's hardware-drop research, issue 519).
 
-> ~~**Planned - nothing here runs yet.** This repository was opened on 2026-10-22 to hold
-> Block Lists as a plugin of its own. No code has been written or moved into it, and there is no
-> release.~~
+> **1.0.6, the latest release (2026-12-20):** a self-check at boot, after every update of OPNsense or
+> of the plugin, and every hour while a part is off, which switches off only the part whose assumption
+> about OPNsense broke - the block rules, the IPS drops or the web categories (see
+> [Self-check and safe mode](#self-check-and-safe-mode)); a rules hook that fails no longer stops the
+> whole filter reload.
 >
-> ~~**Written, not released (2026-10-22).** The code is here; there is no release, and it has not been
-> installed on an appliance yet. What was run is listed under [What is tested](#what-is-tested).~~
+> **1.0.5 (2026-11-30):** web policies by user and group, for the users User Identity (os-useridentity)
+> names. **1.0.4 (2026-11-20):** UT1's web categories through Unbound's own blocklist, a Lookup tab,
+> and the source of what the Intrusion Detection drops in IPS mode blocked and cut for a while.
+> **1.0.3 (2026-11-18):** a device reaching a command-and-control list blocked and logged by its own
+> address, cuts dropped in hardware where os-xgs-npu is installed, lists fetched every two hours within
+> each publisher's pace, and ThreatFox with an abuse.ch Auth-Key. **1.0.2 (2026-11-07):** an update
+> installed only as signed with the project's release key. Each release's notes say what was tried
+> before it; the runs are under [What is tested](#what-is-tested).
 >
-> **1.0.1 (2026-10-30):** a list chosen again cuts what it names, only its own aliases taken for its own, a JA4 watch over the whole minute, and a removal that leaves nothing running. ~~Tested in qemu on OPNsense 26.7.7 before the release; see~~ Tested in part before the
-> release, in qemu on OPNsense 26.7.7 from the branch that became it; what ran and what did not
-> is under [What is tested](#what-is-tested).
+> **1.0.1 (2026-10-30):** a list chosen again cuts what it names, only its own aliases taken for its
+> own, a JA4 watch over the whole minute, and a removal that leaves nothing running. Tested in part
+> before the release, in qemu on OPNsense 26.7.7 from the branch that became it; what ran and what did
+> not is under [What is tested](#what-is-tested).
 >
 > **1.0.0, the first release (2026-10-25).** Installed and its page opened on an XGS 3300 (OPNsense
-> 26.7.7) before the release; ~~no list has been applied through it yet~~ - since, on 2026-10-29 in
-> qemu, three lists were applied through it, open connections cut, and a TLS connection cut by its
-> JA4 fingerprint (see [What is tested](#what-is-tested)). Updated from XGS: Updates when os-xgs-npu
-> is installed, or by its own self-update - see [Updates](#updates).
+> 26.7.7) before the release; since, on 2026-10-29 in qemu, three lists were applied through it, open
+> connections cut, and a TLS connection cut by its JA4 fingerprint (see [What is tested](#what-is-tested)).
+> Updated from XGS: Updates when os-xgs-npu is installed, or by its own self-update - see
+> [Updates](#updates).
 
 <p align="center"><b>Contents:</b> <a href="#what-it-does">What it does</a> &middot; <a href="#beside-os-xgs-npu">Beside os-xgs-npu</a> &middot; <a href="#not-yet-and-why">Not yet, and why</a> &middot; <a href="#what-is-tested">What is tested</a> &middot; <a href="#installation">Installation</a> &middot; <a href="#updates">Updates</a> &middot; <a href="#where-it-fits">Where it fits</a> &middot; <a href="#licence">Licence</a></p>
 
@@ -232,9 +241,10 @@ Block lists in one place: addresses, DNS names, UT1's web categories - for every
     Lists tab shows it beside the others;
 - **DNS lists** - OPNsense keeps them itself, in Unbound DNS: Blocklists; the page shows them beside
   the others and links there;
-- **web categories** (since 2026-11-19, ~~not yet on a firewall~~ on an XGS 3300 and an XGS 136 the same
-  day: [What is tested](#what-is-tested)) - the categories of web sites of UT1, Université Toulouse 1
-  Capitole (its blacklists: gambling, phishing, proxies, advertising and some sixty more), chosen on the **Web categories** tab and blocked by DNS:
+- **web categories** (since 2026-11-19, on an XGS 3300 and an XGS 136 the same day: [What is
+  tested](#what-is-tested)) - the categories of web sites of UT1, Université Toulouse 1 Capitole (its
+  blacklists: gambling, phishing, proxies, advertising and some sixty more), chosen on the **Web
+  categories** tab and blocked by DNS:
   - *Through OPNsense's own Unbound blocklist, the owner's settings untouched.* The plugin puts a
     handler, `blocklists_ut1.py`, beside OPNsense's own in `/usr/local/opnsense/scripts/unbound/blocklists/`,
     as Deciso's os-q-feeds-connector does with its own. OPNsense's `blocklists.py` (`configctl unbound
@@ -303,11 +313,10 @@ Block lists in one place: addresses, DNS names, UT1's web categories - for every
     plugin's is not.
   - *Without Unbound.* Where Unbound DNS is off, the tab says the categories have no effect; nothing
     breaks, and they apply once it is on.
-- **web policies by user** (since 2026-11-19, ~~not yet on a firewall~~ on an XGS 3300, an XGS 136 and a
-  plain OPNsense since 2026-11-20: [What is tested](#what-is-tested)) -
-  web categories blocked for the users of a policy rather than for every client, by DNS and by the server
-  name their TLS clients ask for, on the **Web policies** tab, with **Web policies by user** on (off by
-  default):
+- **web policies by user** (since 2026-11-19, on an XGS 3300, an XGS 136 and a plain OPNsense since
+  2026-11-20: [What is tested](#what-is-tested)) - web categories blocked for the users of a policy
+  rather than for every client, by DNS and by the server name their TLS clients ask for, on the **Web
+  policies** tab, with **Web policies by user** on (off by default):
   - *A policy* is a description, groups and users of User Identity (os-useridentity) and categories of
     UT1, as the Web categories tab offers them - Adult never. Several policies may hold one user: the user
     is blocked from the categories of all of them. The exceptions of the Web categories tab apply to every
@@ -416,9 +425,8 @@ Block lists in one place: addresses, DNS names, UT1's web categories - for every
   An empty grid says why it is empty and what to do: no web policy, Block what the IPS drops off (or no
   address held yet while it is on), no fingerprint seen.
 
-~~a page in the XGS section of OPNsense's menu~~ - it is under **Firewall**, beside Aliases and Rules
-(under **XGS** when os-xgs-npu is installed): it writes the one and adds to the other, and it is not
-for XGS appliances only.
+The page is under **Firewall**, beside Aliases and Rules (under **XGS** when os-xgs-npu is installed): it
+writes the one and adds to the other, and it is not for XGS appliances only.
 
 FireHOL's level 1 is left out of the catalogue on purpose: it carries the private networks
 (RFC 1918's 10/8, 192.168/16 ...), and blocked both ways it would cut a firewall off its own LAN.
@@ -447,9 +455,9 @@ block outbound too (Both ways): under Inbound only the rules let such a connecti
 stay dead on the coprocessor - its pf state is killed as before, and the connection made again goes
 through. A connection dropped there is handed back to the host when its address leaves every watched
 list - an entry a list loses, a list unchosen or no longer watched, the plugin turned off - by
-`hwdrop.release_addresses` (os-xgs-npu since 2026-11-17), at the next run of `cut.py`; pf then decides
-its frames again. An entry another watched list still holds is left as it is, and a hand-back left at
-its deadline is tried again at the next run. With an os-xgs-npu older than that, it is not handed back
+`hwdrop.release_addresses` (os-xgs-npu since 2026-11-18, released in 0.2.0-alpha.1), at the next run of
+`cut.py`; pf then decides its frames again. An entry another watched list still holds is left as it is,
+and a hand-back left at its deadline is tried again at the next run. With an os-xgs-npu older than that, it is not handed back
 by address: it ends when its sender stops, or is handed back on XGS: Offloaded Flows. The hardware
 step has 5 seconds, and they are a hard limit (since 2026-11-17): it
 runs in a thread of its own, and at 5 seconds the pf cut goes on whatever the step is doing. The step
@@ -511,13 +519,13 @@ hardware`). Without os-xgs-npu nothing changes.
   not the list.
 
 - **web categories are DNS only** - a client that asks another resolver than the firewall's Unbound, or
-  uses DNS over HTTPS or over TLS, is not filtered by them (the category DNS over HTTPS lists public
-  DoH services, to block that way round), and neither is a connection made straight to an address, HTTPS
-  by IP among them. UT1's `urls` and `expressions` are not used: DNS cannot. The categories are UT1's,
-  as UT1 publishes them, and are not checked here; UT1 asks that its categories be chosen, not all
-  blocked at once. One policy for every client: ~~per network and per user it is phase 4 (top-04)~~
-  per user since 2026-11-19 (web policies by user, above, by server name too); per network it is not
-  offered here - a policy of Unbound DNS: Blocklists takes source networks.
+  uses DNS over HTTPS or over TLS, is not filtered by them (the category DNS over HTTPS lists public DoH
+  services, to block that way round), and neither is a connection made straight to an address, HTTPS by
+  IP among them. UT1's `urls` and `expressions` are not used: DNS cannot. The categories are UT1's, as
+  UT1 publishes them, and are not checked here; UT1 asks that its categories be chosen, not all blocked
+  at once. One policy for every client, and per user since 2026-11-19 (web policies by user, above, by
+  server name too); per network it is not offered here - a policy of Unbound DNS: Blocklists takes source
+  networks.
 - **a web policy by user is as sure as User Identity's map** - it holds the addresses User Identity maps
   to its users, and User Identity maps the address its domain controller saw a logon from: a device's
   other address - its IPv6 address where the logon came over IPv4 - is not the user's here, and asks
@@ -549,15 +557,15 @@ hardware`). Without os-xgs-npu nothing changes.
 - **the memory of a web policy by user** - each of their policies holds every name of its archive again,
   one entry a name for each family of address that has users: Phishing and Malware for users on IPv4 and
   on IPv6 is that category's names twice more. The page counts the entries and estimates their memory at
-  the bytes a name measured for the policy for every client, ~~more than a second entry of a name takes -
-  not measured~~ about what a second entry takes too: on the XGS 136 (2026-11-29), Gambling for one user on
-  IPv4 raised Unbound's memory by 79,996 KiB, and the same user's IPv6 address by 82,624 KiB more (the
-  page's estimate 74 MiB a family). Measured once for a category no policy for every client holds: on the
-  second XGS 3300 (2026-11-20), Gambling for users on IPv4 - 95,180 entries, 74 MiB as the page
-  estimated - raised Unbound's memory by 76 MiB (72,680 to 150,436 KiB), and the rebuilds of the hours after it left it
-  between 104 and 215 MiB. And OPNsense's Unbound module never caches a name its blocklist holds, for any client
-  (`no_cache_store`), so a category of a policy loses Unbound's cache for every client, as one for every
-  client does. It matches A, AAAA, CNAME and HTTPS queries only.
+  the bytes a name measured for the policy for every client, about what a second entry takes too: on the
+  XGS 136 (2026-11-29), Gambling for one user on IPv4 raised Unbound's memory by 79,996 KiB, and the same
+  user's IPv6 address by 82,624 KiB more (the page's estimate 74 MiB a family). Measured once for a
+  category no policy for every client holds: on the second XGS 3300 (2026-11-20), Gambling for users on
+  IPv4 - 95,180 entries, 74 MiB as the page estimated - raised Unbound's memory by 76 MiB (72,680 to
+  150,436 KiB), and the rebuilds of the hours after it left it between 104 and 215 MiB. And OPNsense's
+  Unbound module never caches a name its blocklist holds, for any client (`no_cache_store`), so a
+  category of a policy loses Unbound's cache for every client, as one for every client does. It matches
+  A, AAAA, CNAME and HTTPS queries only.
 - **the time of a web policy by user** - at every query of a name a policy holds, whoever asks, OPNsense's
   Unbound module tries that policy's addresses one by one: on a desktop computer about 0.3 ms at 1,000
   addresses, 0.7 ms at 2,048 and 21 ms at 65,536, for each policy tried - not measured on a firewall at
@@ -572,10 +580,10 @@ hardware`). Without os-xgs-npu nothing changes.
   the log, after its handshake, so what it carries in those seconds passes.
 - **an owner's allowlist does not let a policy's name through for its users** - a user's address is
   decided by the user's policy first, the most specific network; a name an allowlist of Unbound DNS:
-  Blocklists lets through for the user's network is still blocked for the user - except where his own
-  policy holds the exact name asked for: Unbound decides the name asked for before any name above it, so
-  where his policy lists `cdn.social.example` itself and his allowlist lets it through, it passes for the
-  user too, though the user's policy blocks `social.example` and every name under it. The exceptions of
+  Blocklists lets through for the user's network is still blocked for the user - except where the
+  owner's own policy holds the exact name asked for: Unbound decides the name asked for before any name
+  above it, so where the owner's policy lists `cdn.social.example` itself and its allowlist lets it
+  through, it passes for the user too, though the user's policy blocks `social.example` and every name under it. The exceptions of
   the Web categories tab are the way, for every policy at once; a policy has no exceptions of its own.
 - **an exception can let a name through an owner's broader wildcard** - Unbound's module decides at the
   first entry it meets, the name's own first and then each name above it: where a category holds
@@ -583,8 +591,10 @@ hardware`). Without os-xgs-npu nothing changes.
   `example.com`, the category's entry and its exception let `a.www.example.com` through before the
   owner's is reached. That is OPNsense's matching; a name an exception covers is not given to Unbound,
   which keeps every other case to the owner's policies.
-- **the memory a category takes** is an estimate from a PC; the largest category allowed is to be
-  measured on a firewall.
+- **the memory a category takes** is an estimate of 820 bytes a name, from the largest category allowed,
+  Phishing and Malware's 241,045 names: 818 bytes a name on an XGS 3300 and 809 on an XGS 136
+  (2026-11-19, [What is tested](#what-is-tested)). For any other category it is that estimate, not a
+  measurement.
 
 ## What is tested
 
@@ -623,7 +633,7 @@ reloaded and the aliases refreshed.
   connections, and none were left. The log reads `blocklists_feodo: 1 new entry of 2, 3 open
   connections cut`.
 
-On two ~~such~~ machines in qemu the same day, plain OPNsense 26.7.7 - the first updated from 26.7 -
+On two machines in qemu the same day, plain OPNsense 26.7.7 - the first updated from 26.7 -
 the second a copy of the first, joined by a cable of
 their own. Intrusion Detection ran on the first in IDS mode, only listening, on that cable, its eve
 TLS log carrying the JA4 field. It was set through its own model and applied as its page's Apply
@@ -640,19 +650,11 @@ connections to the first one's web server.
   and its request was never answered. Once the fingerprint was removed and applied again, the
   connection was answered again.
 
-Not tested: ~~`apply.php` writing the aliases (it saves config.xml), the rules with lists in them,
-the lists fetched, a cut~~ (on 2026-10-29 in qemu, above), ~~a JA4 cut through this plugin~~ (on
-2026-10-29 in qemu, above), ~~the page in a browser~~ (opened on 2026-10-25, above), ~~the package
-(built by `tools/make-package.sh`, added with pkg), and an install on a plain OPNsense, without
-os-xgs-npu~~ (on 2026-10-29 in qemu, above). ~~The JA4 cut needs Intrusion Detection running with
-its TLS log, which was not set up here.~~ It was, on a second machine's connections (above).
-
-Written after the tests above and ~~not yet tested~~ (2026-10-29), and tested in part that evening,
-below: only the plugin's own alias names
-taken for its own; a list watched again cutting what it names, and its snapshot written only when
-its table changed; the JA4 watch going on through the minute with nothing listed, the log read a
-line at a time, and the field taking `t` fingerprints only; the checks before the copy; and the
-removal's stopping of a running cut, its deleting of the state and its emptying of stale tables.
+Written after the tests above (2026-10-29), and tested in part that evening, below: only the plugin's own
+alias names taken for its own; a list watched again cutting what it names, and its snapshot written only
+when its table changed; the JA4 watch going on through the minute with nothing listed, the log read a
+line at a time, and the field taking `t` fingerprints only; the checks before the copy; and the removal's
+stopping of a running cut, its deleting of the state and its emptying of stale tables.
 
 1.0.1's branch, run on 2026-10-29 in qemu on OPNsense 26.7.7, before its release commit, with the
 second machine's connections:
@@ -671,9 +673,14 @@ general logging off: the inside rule first among the plugin's and logged; a conn
 136 behind it to a test address put into Feodo's table blocked where it came in, the line naming the
 136's own address, not the WAN's; os-netreport's alert and its infected.json entry from it. That day
 Feodo Tracker held one address (phase 0's reading), so the rule rarely fires. The rule was floating
-then; on the inside interfaces only (none a gateway is on, none on DHCP or the like, none virtual),
-the hardware drop's Inbound only and deadline, and the fetch frequency written at an install or
-update (`fetch-frequency.php`), are to be run on a firewall before this is merged.
+then. Before release 1.0.3, on 2026-11-17 on the second XGS 3300 (vendor version 22), OPNsense 26.7.9 with
+os-xgs-npu's main and the files of [#15](https://github.com/AbdelmonemAwad/os-blocklists/pull/15)'s branch: the "from inside" rules on the inside interfaces only
+(11:18 UTC, Feodo Tracker chosen) - `rules.debug` carried them on those, and not on the interface with the
+default route nor on the one a lab gateway is on - and UDP at 200 Mbit/s to an address put in a list and
+then taken out - dropped in hardware at the cut, and handed back within 5 s
+([1.0.3's notes](https://github.com/AbdelmonemAwad/os-blocklists/releases/tag/v1.0.3)). Not in that run: an interface left out because it is on DHCP or the like, or virtual;
+the hardware drop's Inbound only and its deadline; and the fetch frequency written at an install or update
+(`fetch-frequency.php`).
 
 Its table drives os-netreport's alert and os-portguard's isolation: OPNsense fetches an alias's URL
 without checking the server's certificate unless "Check certificate of aliases URLs" is on
@@ -681,8 +688,8 @@ without checking the server's certificate unless "Check certificate of aliases U
 command-and-control list is chosen. ThreatFox's list is fetched by the plugin itself, the server's
 certificate always checked, and an answer that is not an export is never taken for one.
 
-ThreatFox (2026-11-17) is tested by the checks only - not on a firewall, and not against abuse.ch,
-which needs a real key. `tools/test-threatfox.py` reads a recorded sample of ThreatFox's CSV export,
+ThreatFox (2026-11-17) is tested by the checks, and without a key on a firewall before release 1.0.3
+(below) - not against abuse.ch, which needs a real key. `tools/test-threatfox.py` reads a recorded sample of ThreatFox's CSV export,
 made up from documentation addresses, and runs `threatfox.py` with stand-ins for abuse.ch's server,
 pfctl and the system log: the export read zipped or not, by the line naming its columns or by their
 places; abuse.ch's pace over two days; 401, 403 and 429, an empty or broken file, a download cut off,
@@ -691,16 +698,21 @@ chosen, its alias missing - nothing sent; a reboot - the table filled again with
 no answer, file or log line. `tools/test-threatfox.php` runs apply.php's alias and Remove the key with
 OPNsense's classes stood in for, `tools/test-status.py` the page's line and the key's field, and
 `tools/test-rules.php` its rules. Each part was undone or broken in a copy of the tree, and a test
-failed for each (71 mutations). To be run on a firewall before this is merged: the page and its key
-field, a real key, the two exports' names and layout as abuse.ch serves them, the answer to a refused
-key, and the table and the inside rule with ThreatFox's addresses.
+failed for each (71 mutations). Before release 1.0.3, on the second XGS 3300 on 2026-11-17 (11:14 UTC),
+with no key saved: Apply answered `blocklists_threatfox: no abuse.ch Auth-Key saved - not made, nothing
+fetched` and made no table, and `threatfox.py`, run by itself, said `no abuse.ch Auth-Key saved: nothing
+fetched` ([#15](https://github.com/AbdelmonemAwad/os-blocklists/pull/15)). Not tried on a firewall: a real key - its answers are held by
+the tests' recorded sample - and so the two exports' names and layout as abuse.ch serves them, the answer
+to a refused key, and the table and the inside rule with ThreatFox's addresses; and the page and its key
+field.
 
 Still not tested: the snapshot written only when its table changed, the log read a line at a time,
-the field refusing all but `t` fingerprints, the checks before the copy, and the removal.
+the field refusing all but `t` fingerprints, the checks before the copy, and the removal's stopping of a
+running cut and its emptying of stale tables. Its deleting of the state ran on the second XGS 3300 on
+2026-11-20 and 2026-11-22: `install/uninstall.sh` left no `/var/db/os-blocklists` (below).
 
-The web categories and the Lookup tab (2026-11-19) are tested by the checks ~~only - not on a firewall,
-and not against UT1's server~~, and the same day on an XGS 3300 and an XGS 136 with the firewall's own
-fetch of UT1 (below). `tools/test-categories.py` runs the handler against a copy of OPNsense
+The web categories and the Lookup tab (2026-11-19) are tested by the checks, and the same day on an XGS
+3300 and an XGS 136 with the firewall's own fetch of UT1 (below). `tools/test-categories.py` runs the handler against a copy of OPNsense
 26.7.9's `BaseBlocklistHandler` and of the part of its `blocklists.py` and Unbound module that merges and
 matches the policies: one policy, wildcard entries, bare IPv4 lines, comments and blank lines left out,
 each name once, the exceptions anchored (`example.com` passes `www.example.com`, not
@@ -729,7 +741,7 @@ read on 2026-11-19 from the archives UT1 served that day; Gambling, counted agai
 (865,619 bytes in a mirror of 2026-10-12, 1,665,954 now).
 
 On an XGS 3300 and an XGS 136, 2026-11-19, OPNsense 26.7.9 with Unbound DNS as the
-resolver and no blocklist policy of its own, this branch's files over release 1.0.3 (config.xml, the
+resolver and no blocklist policy of its own, the files of [#17](https://github.com/AbdelmonemAwad/os-blocklists/pull/17)'s branch over release 1.0.3 (config.xml, the
 configuration backups and Unbound's `dnsbl.json` kept first and put back after - config.xml as before,
 the backups as many as before, no `dnsbl.json`, as there was none):
 
@@ -754,13 +766,16 @@ the backups as many as before, no `dnsbl.json`, as there was none):
   Unbound's data.
 - The page: the Web categories tab with 64 categories to choose, each with its names and memory,
   Adult in the table, greyed, "cannot be chosen" with its reason, Apply and its last run. Found
-  there and changed in this branch: the memory estimate (527 bytes a name, measured on a PC) now the
+  there and changed in that branch: the memory estimate (527 bytes a name, measured on a PC) now the
   firewall's 820; Adult's reason cut by the grid's one line - wrapped; a Latin comma in the Lookup
   tab's Arabic - one translated format. The JA4 card's text ("cut by TLS fingerprint: ...") reaches an
   Arabic page in English: from release 1.0.3's `ja4_cut.py`, not changed here.
 
-Not tried on a firewall: a removal of the plugin (`install/uninstall.sh` and the package's) with
-categories applied - the checks run the removers' own loop.
+Not tried on a firewall: a removal of the plugin by the package with categories applied, and by
+`install/uninstall.sh` with the policy for every client applied - the checks run the removers' own loop.
+`install/uninstall.sh` ran with a web policy by user applied, a category for its users, on the second XGS
+3300 on 2026-11-20 and 2026-11-22, leaving no policy of the plugin in `dnsbl.json`, and again on
+2026-11-29 (below).
 
 | Web categories (Arabic) | Lookup (Arabic) |
 | --- | --- |
@@ -789,7 +804,8 @@ drop logged while it runs, and waiting for the last one to end. `tools/test-ids.
 alias for it and each remover's own step taking it out - and switching it off where a rule names it - and
 the test runs each remover's line emptying its table.
 
-On an XGS 3300, 2026-11-19, OPNsense 26.7.9 with os-xgs-npu, this branch's files over release 1.0.3, the
+On an XGS 3300, 2026-11-19, OPNsense 26.7.9 with os-xgs-npu, the files of [#18](https://github.com/AbdelmonemAwad/os-blocklists/pull/18)'s branch over
+release 1.0.3, the
 Intrusion Detection (Suricata 8.0) turned on in IPS mode (netmap) on one interface for the test, with a
 local rules file: one rule dropping an HTTP request on an established connection, one dropping a lone SYN;
 a client on that interface's network (config.xml, the configuration backups and the Intrusion Detection's
@@ -811,7 +827,7 @@ was found, the rules file gone, no table of the list left):
   refused ("in Never block"). An address holding a connection to the firewall's SSH port: refused ("...
   or an address managing it").
 - Turned off: the table emptied and the alias and its rules gone at once.
-- The tab, in Arabic and English. Found there and changed in this branch: the tab's line said "0
+- The tab, in Arabic and English. Found there and changed in that branch: the tab's line said "0
   addresses held" above a grid holding one - it was the record of a run's end, written once a minute; it
   counts the state as it is now. The grid's remove button never showed - its column was named
   `commands`, which OPNsense's grid keeps for its own buttons; the dates and the drop count were cut by
@@ -828,9 +844,8 @@ busy log.
 In English: [IPS drops](docs/images/ips-drops/ips-drops-en.png),
 [Settings](docs/images/ips-drops/ips-settings-en.png).
 
-The web policies by user (2026-11-19) are tested by the checks ~~only - not on a firewall, not with User
-Identity's own collector or a domain controller, and not with Suricata~~, and since 2026-11-20 on an XGS
-3300, an XGS 136 and a plain OPNsense in a virtual machine, with User Identity's own collector and
+The web policies by user (2026-11-19) are tested by the checks, and since 2026-11-20 on an XGS 3300, an
+XGS 136 and a plain OPNsense in a virtual machine, with User Identity's own collector and
 Suricata (below). `tools/test-policies.py` writes User Identity's `map.json` and `groups.json` as its
 engine writes them, a config.xml with its rows and the policies, and Suricata's TLS lines, and stands in for OPNsense's `blocklists.py` and Unbound module (the
 categories test's, with a matcher that knows the client's address, as Unbound's `policy_match()` does),
@@ -844,7 +859,7 @@ Identity, a policy switched off, the switch, Block Lists or User Identity off, U
 its map unreadable or of another form - no one held, and said; Unbound given a policy for each archive and
 family, decided first for the users' addresses and for no other client, ahead of the policy for every
 client and of an owner's policy for the network - whose allowlist does not let a policy's name through for
-its user, but for an exact entry of his own lets that name through for the user too - the exceptions
+its user, but for an exact entry of its own lets that name through for the user too - the exceptions
 anchored for the users too, a name once a policy though its file has it twice, 2,048 addresses a policy at
 most and the rest counted for the tab; a held user's question passed on by its domain controller not held,
 and the tab's warning where Unbound forwards nothing to User Identity's domain controllers, for each way
@@ -873,19 +888,19 @@ through each grid's own load, and reads that every long explanation is help, hid
 on a tab with a switch at the end of its line (42 checks). Each part was broken in a copy of the tree and a
 test failed for each (36 mutations at the build, 18 more at the review's fixes).
 
-~~To be run on a firewall before this is merged: User Identity's own map from a domain controller's logons,
-the two users on two devices - by DNS, each device asking with its own resolver (`nslookup` with no server,
-and the browser), which resolver answered recorded: the domain controllers first, as a domain has it, then
-the firewall with the domain forwarded to them - and by server name, a browser on each, with the
-Intrusion Detection on the users' interface and logging the server name, and once on WAN alone, its
-default - Unbound's memory with a large category for users on IPv4 and on IPv6, a listed name's query
-time with the lab's users held, the time from a logon to the DNS block, the cut in hardware on the
-coprocessor, the page and its dialog in both languages, and a removal with policies applied.~~ Run on the
-firewalls below, but for what "Not tried on a firewall" lists after them.
+Run on the firewalls below, but for what "Not tried on a firewall" lists after them: User Identity's own
+map from a domain controller's logons, the two users on two devices - by DNS, each device asking with
+its own resolver (`nslookup` with no server, and the browser), which resolver answered recorded: the
+domain controllers first, as a domain has it, then the firewall with the domain forwarded to them - and
+by server name, a browser on each, with the Intrusion Detection on the users' interface and logging the
+server name, and once on WAN alone, its default - Unbound's memory with a large category for users on
+IPv4 and on IPv6, a listed name's query time with the lab's users held, the time from a logon to the DNS
+block, the cut in hardware on the coprocessor, the page and its dialog in both languages, and a removal
+with policies applied.
 
 On the second XGS 3300, OPNsense 26.7.9 with os-xgs-npu and User Identity (os-useridentity) installed, on
-2026-11-20 (06:21-08:52 UTC, this branch before its review's last changes) and on 2026-11-22 (07:29-08:15
-UTC, at 839ed71): the lab's Active Directory domain controller sending its logons to User Identity by NXLog
+2026-11-20 (06:21-08:52 UTC, the branch of [#20](https://github.com/AbdelmonemAwad/os-blocklists/pull/20) before its review's last changes) and on
+2026-11-22 (07:29-08:15 UTC, with that day's change to `sni_cut.py`, below): the lab's Active Directory domain controller sending its logons to User Identity by NXLog
 CE, as User Identity's page gives it; u1, in the group G-Staff, logged on at a client of the domain, and u2,
 in no group a policy names, at the bench machine; one policy, "Staff: no gambling", for G-Staff with
 Gambling; the Intrusion Detection in IDS mode on the users' interface, its TLS log keeping the server name
@@ -937,9 +952,9 @@ back after, each time as kept):
   Identity's changed (its paths, its collector's process, its tables and its settings).
 
 On the same XGS 3300 on 2026-11-29, in three passes (10:59-11:23, 12:38-12:55 and 22:48-23:05 UTC; the
-figures are the last two's), at this branch's last commit, whose code is 839ed71's: the domain
-controller did not answer, so the bench machine stood in for it, sending logon events with no directory behind them. The lab's install of 839ed71 was removed by its
-own `uninstall.sh` (rc 0 in 3 s, nothing left), then the branch installed as an owner installs it: rc 0
+figures are the last two's), at that branch's last commit, its code as on 2026-11-22: the domain
+controller did not answer, so the bench machine stood in for it, sending logon events with no directory
+behind them. The lab's install of 2026-11-22 was removed by its own `uninstall.sh` (rc 0 in 3 s, nothing left), then the branch installed as an owner installs it: rc 0
 in 4 to 5 s, the model at 1.1.0 with the switch off; over release 1.0.4 with its settings saved: rc 0 in
 4 s, the settings migrated to 1.1.0 and the switch written off. u1 mapped 3 s after the logon event; the
 client's /32 in `dnsbl.json` 144 and 142 s after it, by the run every five minutes; the client's first
@@ -957,7 +972,7 @@ On the XGS 136, OPNsense 26.7.9 with os-xgs-npu:
   domain controller, a TCP connection from the domain's client through the XGS 3300 and the XGS 136 to a
   listener behind it, u1 mapped 4 to 5 s after the logon and in `dnsbl.json` 130 to 298 s after it, the
   NAT warning, the page's data, the removal. The cut by server name did not cut: Suricata logged the name
-  from u1's address, and nothing read it. Found on 2026-11-22 and changed in this branch (839ed71): with
+  from u1's address, and nothing read it. Found on 2026-11-22 and changed in that branch the same day: with
   the web policies on and the Intrusion Detection off, the minute's run of `sni_cut.py` ended at its
   first reading, and once the Intrusion Detection was turned on nothing read its log until the next
   minute, which begins at the log's end; the run now goes on watching the settings through its minute.
@@ -966,13 +981,13 @@ On the XGS 136, OPNsense 26.7.9 with os-xgs-npu:
   does. u1 and u2 mapped within 5 s; Gambling fetched in 5 s; the device's /32 in `dnsbl.json` 155 s
   after the logon. u1's device got 0.0.0.0 for a name not asked before, u2's the real addresses, not from
   Unbound's cache (229 and 666 ms). The fault above reproduced - the Intrusion Detection turned on in the
-  middle of a minute, u1's connection ran 39.8 s uncut - and with 839ed71 the same sequence was cut 1 s
+  middle of a minute, u1's connection ran 39.8 s uncut - and with that change the same sequence was cut 1 s
   after its start; through WAN to the name's real host, u1's connection was cut at 1 s and u2 got 6
   answers of 6. Extended logging: cut at 2.3 s; the TLS log with JA4 alone: the warning, nothing cut. A
   shared address: held by no one within 4 s, a 39.8 s connection uncut, out of `dnsbl.json` 23 s later.
   What the firewall depends on, Lookup and the removal (rc 0 in 3 s) as on the XGS 3300.
-- **2026-11-29 (12:40-12:58 UTC)**, at this branch's last commit, with the same stand-ins: the lab's
-  install of 839ed71 removed by its own `uninstall.sh` (rc 0 in 3 s), the branch installed as an owner
+- **2026-11-29 (12:40-12:58 UTC)**, at that branch's last commit, with the same stand-ins: the lab's
+  install of 2026-11-22 removed by its own `uninstall.sh` (rc 0 in 3 s), the branch installed as an owner
   installs it (rc 0 in 4 s, no package added, config.xml not saved). u1 and u2 mapped 3 s after their
   logon events; Gambling kept in 5 s; the device's /32 in `dnsbl.json` 7 s after the policy's save,
   loaded by Unbound 2 s later; u1's device got 0.0.0.0, u2's real answers; Unbound's memory from 52,136
@@ -996,7 +1011,7 @@ once the lab's own script was right.
 
 Not tried on a firewall:
 
-- the domain's own client through the XGS 3300 and the XGS 136 since 839ed71, and the query times and
+- the domain's own client through the XGS 3300 and the XGS 136 since the change of 2026-11-22, and the query times and
   rebuild figures with the domain's DNS through the XGS 136: they need the route on the test PC that sends
   the lab domain's traffic through the XGS 136, which the runs after 2026-11-20 did not have;
 - the cut dropped in hardware on the XGS 136: the stand-ins' traffic never crosses the coprocessor (0
@@ -1008,7 +1023,7 @@ Not tried on a firewall:
   were read from the installed page and its actions; and a browser on each device - the devices asked
   with a resolver's query and a TLS client;
 - a removal by the package (`pkg delete`) with policies applied: `install/uninstall.sh` only;
-- the plain OPNsense since 839ed71: it ran on 2026-11-20 only.
+- the plain OPNsense since the change of 2026-11-22: it ran on 2026-11-20 only.
 
 ## Installation
 
@@ -1020,17 +1035,15 @@ It is not in the OPNsense plugin repository, so there is no `pkg install os-bloc
 sh install/install.sh
 ```
 
-It ~~copies `src/` onto `/usr/local` (the rules hook and the cron entry for the cuts with it), checks
-the PHP and the rules hook with `php -l` and the Python with `py_compile`,~~ checks the PHP and the
-rules hook with `php -l` and the Python with `py_compile` before anything is copied (since
-2026-10-29: checked after the copy, a hook with an error stayed where every filter reload includes
-it), then copies `src/` onto `/usr/local` (the rules hook and the cron entry for the cuts with it),
-puts the page in the menu (`place-menu.sh`: XGS with os-xgs-npu, Firewall without), writes the
-fetch frequency into the plugin's aliases already there (`fetch-frequency.php`, above) and records the
-commit for the self-update. Safe to run again: the settings in config.xml are kept. Nothing is
-blocked until lists are chosen on the page and applied. `sh install/uninstall.sh` removes the plugin
-and its rules; the `blocklists_*` aliases stay in Firewall: Aliases, blocking nothing, and OPNsense
-goes on fetching their lists as often as they last said.
+It checks the PHP and the rules hook with `php -l` and the Python with `py_compile` before anything is
+copied (since 2026-10-29: checked after the copy, a hook with an error stayed where every filter reload
+includes it), then copies `src/` onto `/usr/local` (the rules hook and the cron entry for the cuts with
+it), puts the page in the menu (`place-menu.sh`: XGS with os-xgs-npu, Firewall without), writes the fetch
+frequency into the plugin's aliases already there (`fetch-frequency.php`, above) and records the commit
+for the self-update. Safe to run again: the settings in config.xml are kept. Nothing is blocked until
+lists are chosen on the page and applied. `sh install/uninstall.sh` removes the plugin and its rules; the
+`blocklists_*` aliases stay in Firewall: Aliases, blocking nothing, and OPNsense goes on fetching their
+lists as often as they last said.
 
 **Before removing it**, turn **Enabled** off and **Apply** to take the aliases away as well: the
 Apply removes each alias of the plugin's that nothing else names (one that a rule of the owner's
@@ -1052,10 +1065,9 @@ plugin's by the first four parts of their ids, `f188da6c-137b-41dd-b504-`, so th
 user leave Unbound too; the cut by server name stops with the other scripts, and its record goes with
 `/var/db/os-blocklists`. Nothing of User Identity's is touched.
 
-**From a release's package.** A release carries `os-blocklists-<version>.pkg` and `SHA256SUMS`,
-built by `tools/make-package.sh` in the release workflow; ~~installing it has not been tested yet~~
-it was added with pkg on a plain OPNsense on 2026-10-29 - see [What is tested](#what-is-tested).
-Check it and read it before adding it, as root:
+**From a release's package.** A release carries `os-blocklists-<version>.pkg` and `SHA256SUMS`, built by
+`tools/make-package.sh` in the release workflow; it was added with pkg on a plain OPNsense on
+2026-10-29 - see [What is tested](#what-is-tested). Check it and read it before adding it, as root:
 
 ```sh
 sha256sum -c SHA256SUMS
@@ -1160,21 +1172,26 @@ package alone (Suricata or Unbound, say) until the next boot or the next of thos
   There is no switch to force it on: a check failing is the reason it is off, and what mends it is an
   update.
 
-Tested by `tools/test-selfcheck.py` and `tools/test-selfcheck.php`, which the checks run, with stand-ins
-for OPNsense, pf, ifconfig and Suricata's log; and, by hand, `selfcheck.php`'s dry run against OPNsense
-core 26.7.10's own Firewall classes and `selfcheck_unbound.py` against its own Unbound blocklist package -
-both passing as they are, and both failing once the core's code was changed the way each guards against;
-with the web categories switched off, that package's own handler registration takes only the owner's
-lists. On an appliance, before release 1.0.6: installed from its pull request
-([#23](https://github.com/AbdelmonemAwad/os-blocklists/pull/23)) on an XGS 3300 with OPNsense 26.7.10,
-as an owner installs it, each part's assumption broken on purpose switched off only that part, with no
-ping lost through the firewall and OPNsense's status naming it, and the next passing check switched it
-on again; a reboot with the rules off kept them off. Not tried: `/var` in memory, and an update of
-another package alone, which runs no hook (the next boot or update looks).
+Tested by `tools/test-selfcheck.py` (183 checks) and `tools/test-selfcheck.php` (37), which the checks
+run, with stand-ins for OPNsense, pf, ifconfig and Suricata's log; and, by hand, `selfcheck.php`'s dry
+run against OPNsense core 26.7.10's own Firewall classes and `selfcheck_unbound.py` against its own
+Unbound blocklist package - both passing as they are, and both failing once the core's code was changed
+the way each guards against; with the web categories switched off, that package's own handler
+registration takes only the owner's lists. On an appliance, before release 1.0.6: installed from its pull
+request ([#23](https://github.com/AbdelmonemAwad/os-blocklists/pull/23)) on an XGS 3300 with OPNsense
+26.7.10, as an owner installs it, each part's assumption broken on purpose switched off only that part,
+with no ping lost through the firewall and OPNsense's status naming it, and the next passing check
+switched it on again; a reboot with the rules off kept them off. Not tried: `/var` in memory, and an
+update of another package alone, which runs no hook (the next boot or update looks).
 
 ## Where it fits
 
 It is one part of the [os-xgs-npu](https://github.com/AbdelmonemAwad/os-xgs-npu) project, which puts OPNsense on Sophos XGS hardware, and works the way its other plugins do: changes by pull request, a release installed from **XGS: Updates** (listed there since os-xgs-npu 0.1.0-alpha.8, and installed with the project's update since 0.1.0-alpha.8.2), its Arabic in [opnsense-arabic](https://github.com/AbdelmonemAwad/opnsense-arabic)'s catalogue.
+
+Every XGS image carries it: [xgs-image-builder](https://github.com/AbdelmonemAwad/xgs-image-builder)
+takes it from this repository at the ref its `components.list` names (since 2026-10-25) and installs it
+at the image's first boot, where it is on with no list chosen and blocks nothing until lists are chosen
+in its Settings.
 
 ## Licence
 
