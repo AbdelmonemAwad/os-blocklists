@@ -10,6 +10,12 @@ address are cut, and on a Sophos XGS taken out of the coprocessor.
 Plugin Changelog
 ================
 
+1.0.7
+
+* Web categories: a redirect to another server of UT1's own is followed
+* Self-check on the common kit; an IPS drop never blocks whoever manages
+  the firewall
+
 1.0.6
 
 * A self-check at boot, after every update of OPNsense or of the plugin,
