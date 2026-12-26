@@ -12,9 +12,25 @@ Plugin Changelog
 
 1.0.7
 
-* Web categories: a redirect to another server of UT1's own is followed
-* Self-check on the common kit; an IPS drop never blocks whoever manages
-  the firewall
+* Web categories are fetched again: UT1's server answers every download
+  with a redirect to another server of the same university, and 1.0.6
+  refused it, so no category was fetched or renewed (#37). A redirect is
+  followed over HTTPS to a server under ut-capitole.fr, and nowhere else
+* IPS drops: an address with a connection open to the web GUI or SSH is
+  never blocked, also at a moment when pf's connections cannot be read
+  (#35)
+* A save of the configuration is no longer read as a feature switched
+  off: config.xml is read under OPNsense's lock (#36)
+* The page says on each tab what the self-check switched off
+* The self-check: what it cannot look at for a while switches nothing
+  off any more, as a library away in the middle of an update, a program
+  that did not end in time or no free memory; after three hours of that
+  it has failed
+* The self-check: after an update of OPNsense it looks once before the
+  reboot, and again when the update is over; two plugins looking in the
+  same minute no longer take each other for an update
+* Comments only: how a release is signed, said in the code's own terms
+  in self-update.py
 
 1.0.6
 
