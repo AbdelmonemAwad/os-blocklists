@@ -892,6 +892,29 @@ def sni_tests(tmp):
           'sni: the firewall\'s addresses not read - nothing cut, and said')
     ids_list.ifconfig_text = lambda: IFCONFIG
 
+    # config.xml that cannot be read: what was read last stands, and it is asked again at the next reading; a run
+    # that never read it cuts nothing, and keeps its place in the log
+    config()
+    w2 = sni_cut.Watch()
+    w2.once(now=now + 22)
+    with open(sni_cut.CONFIG) as fh:
+        whole = fh.read()
+    write(sni_cut.CONFIG, whole[:80])
+    log(tls('192.0.2.10', 50001, '203.0.113.80', 443, 'casino.example', time.time()))
+    w2.once(now=now + 23)
+    check(w2.conf['policies']['on'] and killed, 'sni: config.xml not read - what it said before stands, the connection is cut')
+    killed.clear()
+    w2.save()
+    fresh, place = sni_cut.Watch(), w2.state['offset']
+    log(tls('192.0.2.10', 50001, '203.0.113.80', 443, 'casino.example', time.time()))
+    fresh.once(now=now + 23)
+    check(killed == [] and place and fresh.state['offset'] == place and fresh.state['since'] and not fresh.changed,
+          'sni: config.xml not read, and never by this run - nothing cut, its place in the log kept')
+    write(sni_cut.CONFIG, whole)
+    fresh.once(now=now + 23)
+    check(killed != [], 'sni: config.xml read again - the connection of the line logged meanwhile is cut')
+    killed.clear()
+
     # the IPv4 TLS lines come from the firewall's own (WAN) address alone - Suricata sees the users after NAT,
     # though its settings do not show it: the line says so; one line from a client's own address ends that.
     # Counted from the settings' last change (the lines of clients read above counted before it)

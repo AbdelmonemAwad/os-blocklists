@@ -48,7 +48,8 @@ SRC = os.path.join(ROOT, 'src')
 sys.path.insert(0, os.path.join(SRC, 'opnsense', 'scripts', 'blocklists'))
 if importlib.util.find_spec('fcntl') is None:     # Windows: a lock that always takes
     sys.modules['fcntl'] = types.ModuleType('fcntl')
-    sys.modules['fcntl'].LOCK_EX, sys.modules['fcntl'].LOCK_NB = 2, 4
+    sys.modules['fcntl'].LOCK_EX, sys.modules['fcntl'].LOCK_NB, sys.modules['fcntl'].LOCK_UN = 2, 4, 8
+    sys.modules['fcntl'].LOCK_SH = 1
     sys.modules['fcntl'].flock = lambda *args: None
 import threatfox    # noqa: E402
 

@@ -41,11 +41,12 @@ rm -rf /usr/local/opnsense/scripts/blocklists/release-keys
 cp -R "${HERE}/src/" /usr/local/
 chmod 644 /usr/local/opnsense/scripts/blocklists/release-keys/*.pub
 chmod 755 /usr/local/opnsense/scripts/blocklists/*.py /usr/local/opnsense/scripts/blocklists/apply.php \
-    /usr/local/opnsense/scripts/blocklists/fetch-frequency.php /usr/local/opnsense/scripts/blocklists/place-menu.sh \
+    /usr/local/opnsense/scripts/blocklists/fetch-frequency.php /usr/local/opnsense/scripts/blocklists/place-menu.sh
+# The self-check files of 1.0.6, the one release that had them, which the copy above does not take away: its
+# hooks by their old names - the kit's are 50-blocklists-selfcheck - and its PHP look, now the kit's
+# selfcheck_probe.php. Left, the old hooks would start the check twice.
+rm -f /usr/local/etc/rc.syshook.d/start/50-blocklists /usr/local/etc/rc.syshook.d/update/50-blocklists \
     /usr/local/opnsense/scripts/blocklists/selfcheck.php
-# The self-check's hooks (2026-12-01), in OPNsense's own folders of boot and update hooks, which rc.syshook
-# runs as programs.
-chmod 755 /usr/local/etc/rc.syshook.d/start/50-blocklists /usr/local/etc/rc.syshook.d/update/50-blocklists
 chmod 644 /usr/local/opnsense/scripts/blocklists/feeds.json /usr/local/opnsense/scripts/blocklists/i18n/ui/source.json \
     /usr/local/opnsense/scripts/blocklists/categories.json
 # The web categories' handler (2026-11-19), in OPNsense's own folder of Unbound blocklist handlers: a
@@ -82,10 +83,16 @@ configctl filter reload > /dev/null 2>&1 || true
 # Where web categories are applied, Unbound's blocklist rebuilt (configctl unbound dnsbl), so the handler
 # just copied is the one its data comes from; where none is, nothing is run. Nothing is fetched here.
 /usr/local/opnsense/scripts/blocklists/categories.py --installed || true
-# The self-check (selfcheck.py, 2026-12-01), as after every install or update of the plugin: detached, and
-# waiting for an install or update still going on - an image's first boot installs several plugins - to end.
-# A part whose assumption broke is switched off, one that was off and holds again switched back on.
-/usr/sbin/daemon -f /usr/local/opnsense/scripts/blocklists/selfcheck.py --after install --wait || true
+# selfcheck: begin - written by os-xgs-npu's tools/selfcheck/generate.py from selfcheck.json
+# The self-check (selfcheck.py), as after every install or update of the plugin: its hooks made runnable, and
+# the check started detached, waiting for an install or update still going on to end - nothing it says, and
+# nothing it does, can stop the install. A part whose assumption broke is switched off, one that was off and
+# holds again switched back on.
+chmod 755 /usr/local/opnsense/scripts/blocklists/selfcheck.py /usr/local/opnsense/scripts/blocklists/selfcheck_probe.php \
+    /usr/local/etc/rc.syshook.d/start/50-blocklists-selfcheck \
+    /usr/local/etc/rc.syshook.d/update/50-blocklists-selfcheck
+/usr/sbin/daemon -f /usr/local/opnsense/scripts/blocklists/selfcheck.py --after install --wait > /dev/null 2>&1 || true
+# selfcheck: end
 
 # What this install is, for the self-update: the commit, from a git checkout, or from the
 # .source-commit stamp that an xgs-image-builder image or the self-update leaves in the tree.

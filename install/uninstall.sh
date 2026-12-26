@@ -15,16 +15,27 @@
 # Firewall: Aliases, which block nothing without the rules - remove them there when no longer wanted,
 # or turn Block Lists off and Apply before removing it, which removes them.
 
+# selfcheck: begin - written by os-xgs-npu's tools/selfcheck/generate.py from selfcheck.json
+# The self-check (selfcheck.py): a run still going stopped, and its hooks, its hourly look and its line in
+# OPNsense's status removed by their own names. The bracket keeps the pattern from matching a shell that
+# carries this text.
+/bin/pkill -f '/usr/local/opnsense/scripts/[b]locklists/selfcheck' 2> /dev/null || true
+rm -f /usr/local/etc/rc.syshook.d/start/50-blocklists-selfcheck \
+    /usr/local/etc/rc.syshook.d/update/50-blocklists-selfcheck \
+    /usr/local/etc/cron.d/blocklists-selfcheck \
+    /usr/local/opnsense/mvc/app/library/OPNsense/System/Status/BlockListsStatus.php
+# selfcheck: end
+
 # the cron entry first, and the rules hook, which would stop a filter reload if it outlived its model
 rm -f /usr/local/etc/cron.d/blocklists
 # A cut or the minute's JA4 watch already running stops now, rather than up to a minute after its
 # files went (2026-10-29). The bracket keeps the pattern from matching a shell that carries this text.
 /bin/pkill -f '/usr/local/opnsense/scripts/[b]locklists/' 2> /dev/null || true
 rm -f /usr/local/etc/inc/plugins.inc.d/blocklists.inc
-# The self-check's hooks and its line in OPNsense's status (2026-12-01), in OPNsense's own folders: by their
-# own names. Its record, which says what it switched off, goes with /var/db/os-blocklists below.
-rm -f /usr/local/etc/rc.syshook.d/start/50-blocklists /usr/local/etc/rc.syshook.d/update/50-blocklists \
-    /usr/local/opnsense/mvc/app/library/OPNsense/System/Status/BlockListsStatus.php
+# The self-check's hooks by the names 1.0.6 gave them, the one release that had them so, should an install
+# have left them; the kit's own files go in its block above. Its record, which says what it switched off,
+# goes with /var/db/os-blocklists below.
+rm -f /usr/local/etc/rc.syshook.d/start/50-blocklists /usr/local/etc/rc.syshook.d/update/50-blocklists
 rm -rf /usr/local/share/os-blocklists
 rm -f /usr/local/opnsense/service/conf/actions.d/actions_blocklists.conf
 rm -rf /usr/local/opnsense/scripts/blocklists

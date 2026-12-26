@@ -37,7 +37,7 @@ Block lists in one place: addresses, DNS names, UT1's web categories - for every
 > **1.0.6, the latest release (2026-12-20):** a self-check at boot, after every update of OPNsense or
 > of the plugin, and every hour while a part is off, which switches off only the part whose assumption
 > about OPNsense broke - the block rules, the IPS drops or the web categories (see
-> [Self-check and safe mode](#self-check-and-safe-mode)); a rules hook that fails no longer stops the
+> [Self-check](#self-check)); a rules hook that fails no longer stops the
 > whole filter reload.
 >
 > **1.0.5 (2026-11-30):** web policies by user and group, for the users User Identity (os-useridentity)
@@ -216,7 +216,7 @@ Block lists in one place: addresses, DNS names, UT1's web categories - for every
     servers (config.xml's, `/etc/resolv.conf`'s, Unbound's forwarding and DNS over TLS servers) and its
     VPN peers (IPsec remote gateways, WireGuard endpoints, OpenVPN remotes; one named by its host name
     resolved every ten minutes); who manages it: an address with a connection open to its web GUI or SSH
-    port, from pf's states read before anything enters; and what "Never block" holds, the owner's own
+    port, from pf's states read before anything enters (nothing does where they cannot be read); and what "Never block" holds, the owner's own
     addresses and networks.
   - *Outside addresses only* (on by default): nothing inside the firewall's own networks enters either -
     every network connected to it (each interface's address and prefix, IPv4 and IPv6: a LAN's /64, a
@@ -802,7 +802,10 @@ reading; the log read from where it stopped, a rotation's rest in `eve.json.0` f
 place and grown again from its start, a line cut in half; off, every address out and the table emptied;
 on, nothing from before; taking one out at once, after the reading that saw it dropped again, and while
 the minute's run holds the lock; the table put back after it lost its addresses; the minute's run taking a
-drop logged while it runs, and waiting for the last one to end. `tools/test-ids.php` runs apply.php's
+drop logged while it runs, and waiting for the last one to end; nothing in while pf's connections, by which
+it knows who manages the firewall, cannot be read; a configuration in the middle of a save waited for, not
+taken for one with the feature off, and one that cannot be read at all changing nothing - what was read last
+stands. `tools/test-ids.php` runs apply.php's
 alias for it and each remover's own step taking it out - and switching it off where a rule names it - and
 the test runs each remover's line emptying its table.
 
@@ -875,7 +878,7 @@ firewall's and a name an exception covers, cutting a user with the web GUI open 
 the web GUI's own connection, naming the user in the system log only with User Identity's Log user names
 on, beginning at the log's end, reading a rotated log's rest, keeping to its budget, passing over the log
 where no one is held, cutting nothing where the firewall's addresses cannot be read or the TLS log lacks
-the server name, saying from the settings - each way an interface leads to a gateway, outbound NAT off or
+the server name, going on by the settings read last where `config.xml` cannot be read, saying from the settings - each way an interface leads to a gateway, outbound NAT off or
 hybrid - and from twenty IPv4 lines of the firewall's own address that the users are seen after NAT, IPv6
 cut all the same; and the removers rebuilding Unbound while a policy of the users is there.
 `tools/test-policies.php` runs the groups and users field with a configuration tree of its own (the
@@ -886,9 +889,10 @@ Identity and with each reason said, the DNS part's warning, the addresses over t
 endpoints and formatters, the Web categories tab's mark and the Lookup tab's lines; and reads what the tab,
 the switch's help and the page's privilege tell the owner. Since 2026-11-22 it also drives the empty lines of
 the web policies, the IPS drops (the setting off first, as the status says) and the fingerprints seen
-through each grid's own load, and reads that every long explanation is help, hidden until full help is on,
-on a tab with a switch at the end of its line (42 checks). Each part was broken in a copy of the tree and a
-test failed for each (36 mutations at the build, 18 more at the review's fixes).
+through each grid's own load, reads that every long explanation is help, hidden until full help is on,
+on a tab with a switch at the end of its line, and, since 2026-12-25, reads what the IPS drops and Web
+categories tabs say while the self-check holds their part off (48 checks). Each part was broken in a copy of
+the tree and a test failed for each (36 mutations at the build, 18 more at the review's fixes).
 
 Run on the firewalls below, but for what "Not tried on a firewall" lists after them: User Identity's own
 map from a domain controller's logons, the two users on two devices - by DNS, each device asking with
@@ -1116,75 +1120,100 @@ Tested by `tools/test-self-update.py`, which the checks run - releases made and 
 throwaway keys: what is taken and refused, and what an update installs - and on an XGS 3300 through the
 *Plugins* tab, with seven other plugins: [the plugins' signed releases, measured](https://github.com/AbdelmonemAwad/os-xgs-npu/blob/main/docs/measurements/signed-plugin-releases-2026-11-07.md).
 
-## Self-check and safe mode
+<!-- selfcheck: begin - written by os-xgs-npu's tools/selfcheck/generate.py from selfcheck.json -->
 
-The plugin looks at what it relies on in OPNsense, and where a check finds an assumption broken, switches
-off only the part that rests on it (`selfcheck.py`, since 2026-12-01). It looks at boot, after updates of
-OPNsense's core package and after installs of the plugin; it does not look after an update of another
-package alone (Suricata or Unbound, say) until the next boot or the next of those.
+## Self-check
 
-- **When.** At boot (`rc.syshook.d/start/50-blocklists`, after the filter is loaded and the services
-  started); after every update of OPNsense (`rc.syshook.d/update/50-blocklists`: OPNsense's core package
-  runs the `update` hooks at every install or update of it, from System: Firmware, the console or
-  `opnsense-update`); and after every install or update of the plugin (`pkg/post-install.sh`,
-  `install/install.sh`). Each is started detached and waits until pkg and the boot are over - after an
-  install, the firmware run too; after an update of OPNsense not the firmware run, which holds its lock
-  through a base and kernel update to its reboot, so the check looks before that reboot and the boot's
-  first filter load already reads what it switched off. Every hour while a part is off (cron), so one whose
-  checks pass again comes back on within the hour. By hand: `configctl blocklists selfcheck`. The checks of
-  the hooks and of cron take one lock by a name every plugin's self-check shares
-  (`/var/run/plugins-selfcheck.lock`), so at a boot or an update the plugins look one after another, not
-  all at once; each plugin carries its own hooks, as pkg lets no two packages own one file.
-- **What.** Each check names the part it switches off:
-  - *block rules* - the classes and functions the rules hook calls, and its rules rendered by OPNsense's
-    own classes in a dry run (`selfcheck.php`): each must be a quick block that matches its own table,
-    a "from inside" rule on the inside interfaces. A rule whose table OPNsense dropped would block
-    everything; one whose interface it dropped would be a rule of every interface. An error the hook
-    catches on the owner's lists fails it too.
-  - *IPS drops* - OPNsense's IDS settings (its IPS modes), where OPNsense has Suricata write its log, the
-    blocked alerts in that log read as the blocker reads them, and the firewall's own addresses
-    (`ifconfig`) and pf's states read as its guard reads them - what keeps the firewall and whoever manages
-    it from ever being blocked.
-  - *web categories* - OPNsense's own Unbound blocklist update run over the plugin's handler
-    (`selfcheck_unbound.py`), as the update would merge it.
-  - and, switching nothing off: OPNsense's files and the plugin's, pf on, configd, cron, Unbound and
-    Suricata where they are used, a pf table for each list, and Unbound holding the categories' policy.
+At boot, after every update of OPNsense and after every install or update of the plugin, Block Lists looks at
+what it relies on in OPNsense as it is on this firewall now: the files, classes, methods, configd actions and
+templates its `contract.json` names, and what its own checks read (`configctl blocklists selfcheck` runs it by
+hand). Where something of a part no longer holds, that part alone is switched off - the rest of the plugin
+and the traffic go on - and OPNsense's status, the bell in its header, names it, where it is in use, until a
+later check passes again: within the hour, at the next boot or after the next update. Each part in use that is
+switched off is an error line in the system log under `blocklists`, which os-xgs-npu's problem reporter sends,
+keeps or leaves as its owner chose.
 
-  A failed check of a part that is on is run once more, 30 seconds later, before the part is switched off:
-  a probe cut short on a loaded box, or `ifconfig` or `pfctl` not answering for a moment, switches nothing
-  off.
-- **Safe mode.** A part with a failed check is switched off, the rest go on and traffic passes: the rules
-  hook registers no rule and the filter is reloaded (the aliases stay, and block nothing); the IPS drops
-  enter nothing and `blocklists_ids` is emptied; the Unbound handler is no handler OPNsense takes - so a
-  change in how OPNsense calls its handlers stops nothing of the owner's - and Unbound's blocklist is
-  rebuilt without it, the owner's own lists as before. Should one of OPNsense's calls in the rules hook
-  fail before a check has run, the error is logged under `blocklists` and the filter reload goes on
-  without the plugin's rules.
-- **Where it shows.** OPNsense's status (the bell in the header) names the parts switched off and links
-  to the page. Each failed check of a part is an error line in the system log under `blocklists`, which
-  [os-xgs-npu](https://github.com/AbdelmonemAwad/os-xgs-npu)'s problem reporter, where it is installed,
-  takes for a report - sent, kept for the owner to send, or neither, as the owner chose there. A part
-  whose feature is not turned on (the IPS drops' blocking off, no web category applied) is switched off
-  all the same where its check fails, but is a warning in the log and is left out of the status; the
-  hourly look says a part still off as a notice, its error said once when it went off. The last run is
-  kept in `/var/db/os-blocklists/selfcheck.json`; where `/var` is in memory it is gone after a reboot,
-  so the first filter load of that boot registers the rules until the boot's check finds the parts again.
-- **Leaving it.** A part is switched back on by the first run in which every check of its own passes -
-  within the hour, at the next boot, after the next update of OPNsense or of the plugin, or a run by hand.
-  There is no switch to force it on: a check failing is the reason it is off, and what mends it is an
-  update.
+| Part | Switched off | What it looks at |
+|---|---|---|
+| Web categories | The Unbound handler is no handler OPNsense takes and nothing is fetched; Unbound's blocklist is rebuilt without the categories' policy, the owner's own lists as before. The web policies' cut by server name goes on, with the names fetched before. | OPNsense's own Unbound blocklist update run over the plugin's handler, as an update would merge it. |
+| IPS drops | Nothing the IPS drops is entered, and blocklists_ids is emptied. The IPS itself goes on as OPNsense runs it. | OPNsense's IDS settings (its IPS modes), where OPNsense has Suricata write its log, the blocked alerts in that log read as the blocker reads them, and the firewall's own addresses (ifconfig) and pf's states read as its guard reads them. |
+| Block rules | The rules hook registers no rule and the filter is reloaded: what the lists blocked passes. The lists' aliases stay, and block nothing; this plugin cuts no connection for them, and what the coprocessor had dropped for them by its cut goes back to the host within a minute. A list chosen in XGS: Settings is os-xgs-npu's to cut, and goes on being cut. | The block rules as OPNsense's own classes write them, the owner's lists and one list of the check's own (each a quick block that still matches its own table, a "from inside" rule on the inside interfaces), and the firewall classes and functions the rules hook calls. |
 
-Tested by `tools/test-selfcheck.py` (183 checks) and `tools/test-selfcheck.php` (37), which the checks
-run, with stand-ins for OPNsense, pf, ifconfig and Suricata's log; and, by hand, `selfcheck.php`'s dry
-run against OPNsense core 26.7.10's own Firewall classes and `selfcheck_unbound.py` against its own
-Unbound blocklist package - both passing as they are, and both failing once the core's code was changed
-the way each guards against; with the web categories switched off, that package's own handler
-registration takes only the owner's lists. On an appliance, before release 1.0.6: installed from its pull
-request ([#23](https://github.com/AbdelmonemAwad/os-blocklists/pull/23)) on an XGS 3300 with OPNsense
-26.7.10, as an owner installs it, each part's assumption broken on purpose switched off only that part,
-with no ping lost through the firewall and OPNsense's status naming it, and the next passing check
-switched it on again; a reboot with the rules off kept them off. Not tried: `/var` in memory, and an
-update of another package alone, which runs no hook (the next boot or update looks).
+What cannot be looked at for a while - a library of PHP's or Python's left out in the middle of an
+update, the firewall short of memory or room - is no failure: every part stays as it is, on or off,
+a line in the system log says so, and the next hour looks again. What still fails after three hours of that,
+with the library still left out, has failed.
+
+The self-checks of all the plugins installed look one after another, never all at once. The record of the
+last one is `/var/db/os-blocklists/selfcheck.json`. It cannot see what no file and no command shows: how OPNsense
+behaves with real traffic.
+
+<!-- selfcheck: end -->
+
+### Block Lists' own checks
+
+The self-check above is os-xgs-npu's kit, the one the other plugins' self-checks are written from.
+Release 1.0.6 had a self-check of its own, and its checks are all kept: each is now one of the kit's or
+one of the plugin's own in `selfcheck.py`.
+
+- *Block rules* - the classes and functions the rules hook calls (`contract.json`'s `Firewall\Plugin` and
+  `Firewall\Alias`, `is_ipaddrv4()` and `is_ipaddrv6()`), and its rules rendered by OPNsense's own classes
+  in a dry run: the owner's lists and one list of every kind of the check's own (`blocklists_selfcheck`,
+  which the hook registers in that dry run only). Each must be a quick block that matches its own table, a
+  "from inside" rule on the inside interfaces, and an "in" and an "out" line must be written, each ending in
+  its description. A rule whose table OPNsense dropped would block everything; one whose interface it
+  dropped would be a rule of every interface. An error the hook catches on the owner's lists fails it too,
+  and so do OPNsense's aliases no longer read, whether Block Lists is on or off;
+  should one of OPNsense's calls in the hook fail before a check has run, the error is logged under
+  `blocklists` and the filter reload goes on without the plugin's rules.
+  Switched off, nothing blocks a listed address, so "Cut open connections" cuts nothing for one either: what
+  the coprocessor had dropped for the lists is handed back to the host by `cut.py`'s next run, within a
+  minute, and the first run after the rules are back cuts what the lists name. A list chosen in XGS: Settings
+  is os-xgs-npu's to cut ([Beside os-xgs-npu](#beside-os-xgs-npu)), which knows nothing of this self-check and
+  goes on cutting it. The Lists tab says that the rules are switched off, and so does the IPS drops tab while
+  what the IPS drops is blocked.
+- *IPS drops* - OPNsense's IDS settings (its IPS modes), where OPNsense has Suricata write its log, the
+  blocked alerts in that log read as the blocker reads them, and the firewall's own addresses (`ifconfig`)
+  and pf's states read as its guard reads them - what keeps the firewall and whoever manages it from ever
+  being blocked. The IPS drops tab says when it is switched off.
+- *Web categories* - OPNsense's own Unbound blocklist update run over the plugin's handler
+  (`selfcheck_unbound.py`), as the update would merge it. Switched off, the handler is no handler OPNsense
+  takes, so a change in how OPNsense calls its handlers stops nothing of the owner's. The card, the Web
+  categories tab and the Web policies tab's By DNS say so.
+- and, switching nothing off: OPNsense's files and programs the plugin calls and its own files,
+  `feeds.json` read as JSON, pf on, configd and cron, Unbound and Suricata where they are used, a pf table
+  for each list, Unbound holding the categories' policy, and the plugin's model.
+
+A part whose feature is not turned on (the IPS drops' blocking off, no web category applied) is switched
+off all the same where its check fails, but is a warning in the log and is left out of OPNsense's status.
+After an update of OPNsense the first look comes once its packages are in, before the base, the kernel and the
+reboot, so the boot's first filter load already reads what that look switched off; the whole look comes once
+the firmware run is over.
+The hooks are `rc.syshook.d/start/50-blocklists-selfcheck` and `rc.syshook.d/update/50-blocklists-selfcheck`,
+the hourly look `cron.d/blocklists-selfcheck`; an install takes away the hooks of 1.0.6, the one release
+that had them (`50-blocklists`). Where `/var` is in memory the record is gone after a reboot, so the first filter load of
+that boot registers the rules until the boot's check finds the parts again.
+
+Tested by `tools/test-selfcheck-core.py` (the kit's part, held to this plugin) and `tools/test-selfcheck.py`,
+which the checks run, with stand-ins for OPNsense, pf, ifconfig and Suricata's log: the rules hook's dry run
+through the kit's probe and a stand-in of OPNsense's firewall classes, the rules as opnsense/core 26.7's
+own Firewall classes write them (`tools/fixtures/selfcheck-rules-26.7.json`), and what could not be looked at -
+no memory, a program ended by a signal, not in time or not started for want of a library - switching nothing.
+Before the kit, by hand, the
+dry run against OPNsense core 26.7.10's own Firewall classes and `selfcheck_unbound.py` against its own
+Unbound blocklist package both passed as they are, and both failed once the core's code was changed the way
+each guards against; with the web categories switched off, that package's own handler registration took only
+the owner's lists. On an appliance, before the kit and before release 1.0.6: installed from its pull request
+([#23](https://github.com/AbdelmonemAwad/os-blocklists/pull/23)) on an XGS 3300 with OPNsense 26.7.10, as an
+owner installs it, each part's assumption broken on purpose switched off only that part, with no ping lost
+through the firewall and OPNsense's status naming it, and the next passing check switched it on again; a
+reboot with the rules off kept them off. On the kit, on 2026-12-26, on an XGS 3300 and an XGS 136 with OPNsense
+26.7.11, everything of the plugin in use: installed over 1.0.6 by its own `install.sh`; OPNsense's files changed
+by hand the way an update could change them, which switched off each of the three parts for its own reason, and
+the next hourly look switched them on again once the files were back; the libraries Python and PHP read XML with
+taken away one after another, which switched nothing off; a restart, after which every check passed. Removed by
+its own `uninstall.sh` and installed again on the XGS 3300. Not tried: `/var` in memory, and an update of another
+package alone, which runs no hook (the next hourly look, boot or update looks).
 
 ## Where it fits
 

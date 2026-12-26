@@ -1,0 +1,379 @@
+{
+ "firewall": {
+  "constant": "BLOCKLISTS_SELFCHECK_RECORD",
+  "error": "blocklists_selfcheck_error",
+  "function": "blocklists_firewall",
+  "hook": "/usr/local/etc/inc/plugins.inc.d/blocklists.inc",
+  "marker": "Block Lists: ",
+  "nat": false,
+  "part": "rules",
+  "samples": []
+ },
+ "kit": 1,
+ "models": [
+  "OPNsense\\BlockLists\\BlockLists"
+ ],
+ "opnsense": [
+  {
+   "entry": "/usr/local/etc/rc.configure_plugins",
+   "part": null,
+   "section": "files"
+  },
+  {
+   "entry": "/usr/local/etc/rc.d/configd",
+   "part": null,
+   "section": "files"
+  },
+  {
+   "entry": "/usr/local/opnsense/mvc/script/load_phalcon.php",
+   "part": null,
+   "section": "files"
+  },
+  {
+   "entry": "/usr/local/opnsense/mvc/script/run_migrations.php",
+   "part": null,
+   "section": "files"
+  },
+  {
+   "entry": "/usr/local/opnsense/scripts/firmware/register.php",
+   "part": null,
+   "section": "files"
+  },
+  {
+   "entry": "/usr/local/opnsense/scripts/unbound/blocklists/__init__.py",
+   "part": null,
+   "section": "files"
+  },
+  {
+   "entry": "OPNsense\\Base\\ApiControllerBase",
+   "part": null,
+   "section": "classes"
+  },
+  {
+   "entry": "OPNsense\\Base\\ApiControllerBase::searchRecordsetBase",
+   "part": null,
+   "section": "classes"
+  },
+  {
+   "entry": "OPNsense\\Base\\ApiMutableModelControllerBase",
+   "part": null,
+   "section": "classes"
+  },
+  {
+   "entry": "OPNsense\\Base\\ApiMutableModelControllerBase::addBase",
+   "part": null,
+   "section": "classes"
+  },
+  {
+   "entry": "OPNsense\\Base\\ApiMutableModelControllerBase::delBase",
+   "part": null,
+   "section": "classes"
+  },
+  {
+   "entry": "OPNsense\\Base\\ApiMutableModelControllerBase::getBase",
+   "part": null,
+   "section": "classes"
+  },
+  {
+   "entry": "OPNsense\\Base\\ApiMutableModelControllerBase::searchBase",
+   "part": null,
+   "section": "classes"
+  },
+  {
+   "entry": "OPNsense\\Base\\ApiMutableModelControllerBase::setBase",
+   "part": null,
+   "section": "classes"
+  },
+  {
+   "entry": "OPNsense\\Base\\ApiMutableModelControllerBase::throwReadOnly",
+   "part": null,
+   "section": "classes"
+  },
+  {
+   "entry": "OPNsense\\Base\\ApiMutableModelControllerBase::toggleBase",
+   "part": null,
+   "section": "classes"
+  },
+  {
+   "entry": "OPNsense\\Base\\BaseModel",
+   "part": null,
+   "section": "classes"
+  },
+  {
+   "entry": "OPNsense\\Base\\BaseModelMigration",
+   "part": null,
+   "section": "classes"
+  },
+  {
+   "entry": "OPNsense\\Base\\BaseModelMigration::run",
+   "part": null,
+   "section": "classes"
+  },
+  {
+   "entry": "OPNsense\\Base\\FieldTypes\\ArrayField",
+   "part": null,
+   "section": "classes"
+  },
+  {
+   "entry": "OPNsense\\Base\\FieldTypes\\BaseListField",
+   "part": null,
+   "section": "classes"
+  },
+  {
+   "entry": "OPNsense\\Base\\FieldTypes\\BaseListField::actionPostLoadingEvent",
+   "part": null,
+   "section": "classes"
+  },
+  {
+   "entry": "OPNsense\\Base\\FieldTypes\\BooleanField",
+   "part": null,
+   "section": "classes"
+  },
+  {
+   "entry": "OPNsense\\Base\\FieldTypes\\CSVListField",
+   "part": null,
+   "section": "classes"
+  },
+  {
+   "entry": "OPNsense\\Base\\FieldTypes\\CountryField",
+   "part": null,
+   "section": "classes"
+  },
+  {
+   "entry": "OPNsense\\Base\\FieldTypes\\DescriptionField",
+   "part": null,
+   "section": "classes"
+  },
+  {
+   "entry": "OPNsense\\Base\\FieldTypes\\IntegerField",
+   "part": null,
+   "section": "classes"
+  },
+  {
+   "entry": "OPNsense\\Base\\FieldTypes\\OptionField",
+   "part": null,
+   "section": "classes"
+  },
+  {
+   "entry": "OPNsense\\Base\\FieldTypes\\TextField",
+   "part": null,
+   "section": "classes"
+  },
+  {
+   "entry": "OPNsense\\Base\\FieldTypes\\UpdateOnlyTextField",
+   "part": null,
+   "section": "classes"
+  },
+  {
+   "entry": "OPNsense\\Base\\IndexController",
+   "part": null,
+   "section": "classes"
+  },
+  {
+   "entry": "OPNsense\\Base\\IndexController::getForm",
+   "part": null,
+   "section": "classes"
+  },
+  {
+   "entry": "OPNsense\\Base\\IndexController::indexAction",
+   "part": null,
+   "section": "classes"
+  },
+  {
+   "entry": "OPNsense\\Core\\Backend",
+   "part": null,
+   "section": "classes"
+  },
+  {
+   "entry": "OPNsense\\Core\\Backend::configdRun",
+   "part": null,
+   "section": "classes"
+  },
+  {
+   "entry": "OPNsense\\Core\\Backend::configdpRun",
+   "part": null,
+   "section": "classes"
+  },
+  {
+   "entry": "OPNsense\\Core\\Config",
+   "part": null,
+   "section": "classes"
+  },
+  {
+   "entry": "OPNsense\\Core\\Config::getInstance",
+   "part": null,
+   "section": "classes"
+  },
+  {
+   "entry": "OPNsense\\Core\\Config::object",
+   "part": null,
+   "section": "classes"
+  },
+  {
+   "entry": "OPNsense\\Core\\Config::save",
+   "part": null,
+   "section": "classes"
+  },
+  {
+   "entry": "OPNsense\\Firewall\\Alias",
+   "part": "rules",
+   "section": "classes"
+  },
+  {
+   "entry": "OPNsense\\Firewall\\Alias::getByName",
+   "part": null,
+   "section": "classes"
+  },
+  {
+   "entry": "OPNsense\\Firewall\\Alias::performValidation",
+   "part": null,
+   "section": "classes"
+  },
+  {
+   "entry": "OPNsense\\Firewall\\Alias::serializeToConfig",
+   "part": null,
+   "section": "classes"
+  },
+  {
+   "entry": "OPNsense\\Firewall\\Plugin",
+   "part": "rules",
+   "section": "classes"
+  },
+  {
+   "entry": "OPNsense\\Firewall\\Plugin::getGateways",
+   "part": "rules",
+   "section": "classes"
+  },
+  {
+   "entry": "OPNsense\\Firewall\\Plugin::getInterfaceMapping",
+   "part": "rules",
+   "section": "classes"
+  },
+  {
+   "entry": "OPNsense\\Firewall\\Plugin::registerFilterRule",
+   "part": "rules",
+   "section": "classes"
+  },
+  {
+   "entry": "is_ipaddrv4",
+   "part": "rules",
+   "section": "functions"
+  },
+  {
+   "entry": "is_ipaddrv6",
+   "part": "rules",
+   "section": "functions"
+  },
+  {
+   "entry": "filter refresh_aliases",
+   "part": null,
+   "section": "configd"
+  },
+  {
+   "entry": "filter reload",
+   "part": null,
+   "section": "configd"
+  },
+  {
+   "entry": "filter reload skip_alias",
+   "part": null,
+   "section": "configd"
+  },
+  {
+   "entry": "template reload OPNsense/Filter",
+   "part": null,
+   "section": "configd"
+  },
+  {
+   "entry": "unbound dnsbl",
+   "part": null,
+   "section": "configd"
+  },
+  {
+   "entry": "OPNsense/Filter",
+   "part": null,
+   "section": "templates"
+  },
+  {
+   "entry": "/usr/local/opnsense/scripts/unbound/blocklists/__init__.py: class BaseBlocklistHandler:",
+   "part": null,
+   "path": "/usr/local/opnsense/scripts/unbound/blocklists/__init__.py",
+   "section": "texts",
+   "text": "class BaseBlocklistHandler:"
+  },
+  {
+   "entry": "/usr/local/opnsense/scripts/unbound/blocklists/__init__.py: def __init__(self, config=None):",
+   "part": null,
+   "path": "/usr/local/opnsense/scripts/unbound/blocklists/__init__.py",
+   "section": "texts",
+   "text": "def __init__(self, config=None):"
+  },
+  {
+   "entry": "/usr/local/opnsense/scripts/unbound/blocklists/__init__.py: self.priority = 0",
+   "part": null,
+   "path": "/usr/local/opnsense/scripts/unbound/blocklists/__init__.py",
+   "section": "texts",
+   "text": "self.priority = 0"
+  },
+  {
+   "entry": "/usr/local/opnsense/scripts/unbound/blocklists/__init__.py: def _load_config(self):",
+   "part": null,
+   "path": "/usr/local/opnsense/scripts/unbound/blocklists/__init__.py",
+   "section": "texts",
+   "text": "def _load_config(self):"
+  },
+  {
+   "entry": "/usr/local/opnsense/scripts/unbound/blocklists/__init__.py: def get_policies(self):",
+   "part": null,
+   "path": "/usr/local/opnsense/scripts/unbound/blocklists/__init__.py",
+   "section": "texts",
+   "text": "def get_policies(self):"
+  },
+  {
+   "entry": "/usr/local/opnsense/scripts/unbound/blocklists/__init__.py: def blocklists_iter(self):",
+   "part": null,
+   "path": "/usr/local/opnsense/scripts/unbound/blocklists/__init__.py",
+   "section": "texts",
+   "text": "def blocklists_iter(self):"
+  },
+  {
+   "entry": "/usr/local/opnsense/scripts/unbound/blocklists/__init__.py: issubclass(cls, BaseBlocklistHandler)",
+   "part": null,
+   "path": "/usr/local/opnsense/scripts/unbound/blocklists/__init__.py",
+   "section": "texts",
+   "text": "issubclass(cls, BaseBlocklistHandler)"
+  },
+  {
+   "entry": "/usr/local/opnsense/scripts/unbound/blocklists/__init__.py: handlers.sort(key=lambda h: h.priority)",
+   "part": null,
+   "path": "/usr/local/opnsense/scripts/unbound/blocklists/__init__.py",
+   "section": "texts",
+   "text": "handlers.sort(key=lambda h: h.priority)"
+  }
+ ],
+ "own": [
+  "/usr/local/etc/cron.d/blocklists",
+  "/usr/local/etc/cron.d/blocklists-selfcheck",
+  "/usr/local/etc/inc/plugins.inc.d/blocklists.inc",
+  "/usr/local/etc/rc.syshook.d/start/50-blocklists-selfcheck",
+  "/usr/local/etc/rc.syshook.d/update/50-blocklists-selfcheck",
+  "/usr/local/opnsense/mvc/app/library/OPNsense/System/Status/BlockListsStatus.php",
+  "/usr/local/opnsense/scripts/blocklists/safemode.py",
+  "/usr/local/opnsense/scripts/blocklists/selfcheck.py",
+  "/usr/local/opnsense/scripts/blocklists/selfcheck_core.py",
+  "/usr/local/opnsense/scripts/blocklists/selfcheck_data.json",
+  "/usr/local/opnsense/scripts/blocklists/selfcheck_probe.php",
+  "/usr/local/opnsense/service/conf/actions.d/actions_blocklists.conf"
+ ],
+ "parts": {
+  "categories": "the web categories",
+  "ids": "what the IPS drops",
+  "rules": "the block rules"
+ },
+ "plugin": "os-blocklists",
+ "record": "/var/db/os-blocklists/selfcheck.json",
+ "services": true,
+ "state_dir": "/var/db/os-blocklists",
+ "tag": "blocklists",
+ "title": "Block Lists"
+}

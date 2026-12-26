@@ -85,6 +85,7 @@ def main():
         status.tables = lambda: {}
         status.CUT_STATUS = status.JA4_STATUS = status.THREATFOX_STATUS = os.path.join(tmp, 'none.json')
         status.PROJECT_CUT = status.PROJECT_JA4 = os.path.join(tmp, 'none')
+        status.safemode.RECORD = ''     # nothing switched off by the self-check, wherever this runs
         out = io.StringIO()
         with redirect_stdout(out):
             status.main()
@@ -117,6 +118,24 @@ def main():
             status.main()
         check(json.loads(out.getvalue()).get('threatfox') == {'chosen': True, 'key': False, 'message': ''},
               'status: chosen, no key saved (blank), threatfox.py not run yet')
+
+        # the block rules switched off by the self-check: the page is told why, where Block Lists is on
+        def rules_said(enabled, record):
+            status.safemode.RECORD = os.path.join(tmp, 'selfcheck.json')
+            with open(status.safemode.RECORD, 'w') as fh:
+                json.dump(record, fh)
+            with open(config, 'w') as fh:
+                fh.write(CONFIG.replace('<enabled>1</enabled><direction>', '<enabled>%d</enabled><direction>' % enabled))
+            out = io.StringIO()
+            with redirect_stdout(out):
+                status.main()
+            return json.loads(out.getvalue()).get('rules')
+        off = {'off': {'rules': {'since': 1, 'checks': ['rules-render']}}}
+        check(rules_said(1, {'off': {}}) == '', 'status: the block rules on - nothing said')
+        check(rules_said(1, off) == status.categories.SAFE_MODE, 'status: the block rules off - said, and why')
+        check(rules_said(1, {'off': {}, 'due': {'rules': {'since': 1}}}) == status.categories.SAFE_MODE,
+              'status: the block rules on again, the filter still to be reloaded - said')
+        check(rules_said(0, off) == '', 'status: Block Lists off - nothing said of its rules')
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
@@ -128,6 +147,12 @@ def main():
           'the page: the note shown only where a list\'s "from inside" rule is loaded')
     check('counts the packets of devices inside' in volt and 'counts the devices inside' not in volt,
           'the page: the note counts packets, not devices')
+
+    shown = volt.find('id="bl-rules-off"')
+    check(shown != -1 and 'display: none' in volt[shown:shown + 120] and volt.find('<div id="lists"') < shown < volt.find('id="grid-lists"'),
+          'the page: the line on the block rules switched off, hidden at first, above the lists')
+    check("$('#bl-rules-off').text(plain(\"{{ lang._('Block rules') }}\" + ': ' + (data.rules || ''))).toggle(!!data.rules);" in volt,
+          'the page: that line shown only where status.py says why')
 
     # ThreatFox: the key's field says saved or not set, never the key; Remove the key; its line
     key_fn = volt[volt.find('function key_saved(saved)'):]

@@ -40,6 +40,26 @@
  * the last.
  */
 
+/* selfcheck: begin - written by os-xgs-npu's tools/selfcheck/generate.py from selfcheck.json */
+
+/*
+ * Whether the self-check (scripts/blocklists/selfcheck.py) switched a part of the plugin off: its record names
+ * the part under "off". BLOCKLISTS_SELFCHECK_RECORD, where defined, is the record read instead - '' none: the
+ * self-check's own dry run defines it so, to look at what the hook registers with nothing switched off. What
+ * the hook catches it keeps in $GLOBALS['blocklists_selfcheck_error'], for that dry run to fail on.
+ */
+function blocklists_selfcheck_off($part)
+{
+    $path = defined('BLOCKLISTS_SELFCHECK_RECORD') ? BLOCKLISTS_SELFCHECK_RECORD : '/var/db/os-blocklists/selfcheck.json';
+    if ($path === '' || !is_readable($path)) {
+        return false;
+    }
+    $record = json_decode((string)@file_get_contents($path), true);
+    return is_array($record) && is_array($record['off'] ?? null) && is_array($record['off'][$part] ?? null);
+}
+
+/* selfcheck: end */
+
 use OPNsense\Firewall\Alias;
 use OPNsense\Firewall\Plugin;
 
@@ -118,35 +138,46 @@ function blocklists_inside(Plugin $fw)
 }
 
 /*
- * SAFE MODE (2026-12-01). The self-check (scripts/blocklists/selfcheck.py) runs at boot and after every
- * update of OPNsense or of this plugin. It renders these rules through OPNsense's own classes, as the next
- * filter reload would (selfcheck.php), and looks at the classes and functions called here. Where a rule
- * would not be what this file means - a quick block that names its own table, a "from inside" one on
- * interfaces - or something called here is gone, it switches the rules off in its record, and this
- * registers none until a later run finds them right again. The lists' aliases stay, and block nothing.
- * Should a call of OPNsense's fail all the same - an update that changed it, before the self-check ran -
- * the error is logged and the reload goes on without these rules: uncaught, it stopped the whole filter
- * reload (plugins.inc's plugins_firewall() catches nothing), every rule of the firewall's with it. It is
- * logged under the plugin's own name, blocklists, as the self-check's errors are - os-xgs-npu's problem
- * reporter reads that name, not the "opnsense" the filter reload logs under - and kept in
- * $GLOBALS['blocklists_rules_error'], which the self-check's dry run reads: an error raised only for the
- * owner's own lists fails its rules-render check too.
+ * SAFE MODE (2026-12-01; on os-xgs-npu's self-check kit since the release after 1.0.6). The self-check
+ * (scripts/blocklists/selfcheck.py) runs at boot and after every update of OPNsense or of this plugin. It
+ * renders these rules through OPNsense's own classes, as the next filter reload would (its probe,
+ * selfcheck_probe.php, runs blocklists_firewall() with BLOCKLISTS_SELFCHECK_RECORD defined as ''), and looks
+ * at the classes and functions called here. Where a rule would not be what this file means - a quick block
+ * that names its own table, a "from inside" one on interfaces - or something called here is gone, it
+ * switches the rules off in its record, and this registers none (blocklists_selfcheck_off('rules'), above)
+ * until a later run finds them right again. The lists' aliases stay, and block nothing. Should a call of
+ * OPNsense's fail all the same - an update that changed it, before the self-check ran - the error is logged
+ * and the reload goes on without these rules: uncaught, it stopped the whole filter reload (plugins.inc's
+ * plugins_firewall() catches nothing), every rule of the firewall's with it. It is logged under the plugin's
+ * own name, blocklists, as the self-check's errors are - os-xgs-npu's problem reporter reads that name, not
+ * the "opnsense" the filter reload logs under - and kept in $GLOBALS['blocklists_selfcheck_error'], which
+ * the self-check's dry run reads: an error raised only for the owner's own lists fails its rules-render
+ * check too.
+ *
+ * In that dry run only, one list of every kind of the plugin's is registered beside the owner's -
+ * blocklists_selfcheck, both families, a command-and-control list blocked both ways, on the inside
+ * interfaces - so how OPNsense writes them is looked at where no list is chosen, or the plugin is off, too.
+ * And the aliases are read, as blocklists_firewall() reads them only where the plugin is on: an alias model
+ * that no longer gives them is found before it is turned on. A filter reload never defines the constant, and
+ * never registers the list. What stops it is kept as the hook's error: blocklists_inside() is called for
+ * both, and what it stops on is said once.
  */
-function blocklists_rules_off()
+function blocklists_selfcheck_sample(Plugin $fw)
 {
-    $path = defined('BLOCKLISTS_SELFCHECK') ? BLOCKLISTS_SELFCHECK : '/var/db/os-blocklists/selfcheck.json';
-    if ($path === '' || !is_readable($path)) {
-        return false;
+    try {
+        $inside = implode(',', blocklists_inside($fw));
+        blocklists_alias_rules($fw, 'blocklists_selfcheck', '', true, false, true, $inside);
+        iterator_count((new Alias())->aliases->alias->iterateItems());
+    } catch (\Throwable $e) {
+        $GLOBALS['blocklists_selfcheck_error'] = $e->getMessage();
     }
-    $record = json_decode((string)@file_get_contents($path), true);
-    return is_array($record) && is_array($record['off'] ?? null) && is_array($record['off']['rules'] ?? null);
 }
 
 /*
  * One alias's rules: for each family its proto names (none, both), a "from inside" rule first where it is
  * a command-and-control list ($c2), both ways are blocked and an interface is inside, then "in", then
- * "out" where both ways are blocked. selfcheck.php registers the same for a list of its own, to see how
- * OPNsense writes them.
+ * "out" where both ways are blocked. blocklists_selfcheck_sample() registers the same for a list of its own
+ * in the self-check's dry run, to see how OPNsense writes them.
  */
 function blocklists_alias_rules(Plugin $fw, $name, $proto, $both, $log, $c2, $inside)
 {
@@ -197,8 +228,11 @@ function blocklists_firewall(Plugin $fw)
 {
     global $config;
 
+    if (defined('BLOCKLISTS_SELFCHECK_RECORD') && BLOCKLISTS_SELFCHECK_RECORD === '') {
+        blocklists_selfcheck_sample($fw);
+    }
     $general = $config['OPNsense']['BlockLists']['general'] ?? [];
-    if (($general['enabled'] ?? '1') !== '1' || blocklists_rules_off()) {
+    if (($general['enabled'] ?? '1') !== '1' || blocklists_selfcheck_off('rules')) {
         return;
     }
     try {
@@ -234,7 +268,7 @@ function blocklists_firewall(Plugin $fw)
             blocklists_alias_rules($fw, $name, (string)$alias->proto, $both, $log, isset($c2[$name]), $inside);
         }
     } catch (\Throwable $e) {
-        $GLOBALS['blocklists_rules_error'] = $e->getMessage();
+        $GLOBALS['blocklists_selfcheck_error'] = $e->getMessage();
         openlog('blocklists', LOG_ODELAY, LOG_DAEMON);
         syslog(LOG_ERR, 'Block Lists: the block rules were not registered: ' . $e->getMessage());
         /* the ident the filter reload logs under again (config.inc's reopenlog(), as auth.inc does) */

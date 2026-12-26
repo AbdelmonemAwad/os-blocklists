@@ -51,10 +51,12 @@ ROOT = os.path.dirname(HERE)
 SRC = os.path.join(ROOT, 'src')
 SCRIPTS = os.path.join(SRC, 'opnsense', 'scripts', 'blocklists')
 HANDLER = os.path.join(SRC, 'opnsense', 'scripts', 'unbound', 'blocklists', 'blocklists_ut1.py')
+os.environ['SELFCHECK_RECORD'] = ''     # nothing switched off by the self-check, wherever this runs
 sys.path.insert(0, SCRIPTS)
 if importlib.util.find_spec('fcntl') is None:     # Windows: a lock that always takes
     sys.modules['fcntl'] = types.ModuleType('fcntl')
     sys.modules['fcntl'].LOCK_EX, sys.modules['fcntl'].LOCK_NB, sys.modules['fcntl'].LOCK_UN = 2, 4, 8
+    sys.modules['fcntl'].LOCK_SH = 1
     sys.modules['fcntl'].flock = lambda *args: None
 if importlib.util.find_spec('syslog') is None:    # Windows: the handler logs with it; the tests catch it
     sys.modules['syslog'] = types.ModuleType('syslog')
@@ -186,7 +188,9 @@ def load_handler(tmp):
     os.makedirs(package, exist_ok=True)
     with open(os.path.join(package, '__init__.py'), 'w') as fh:
         fh.write(FAKE_BASE)
-    shutil.copy(HANDLER, os.path.join(package, 'blocklists_ut1.py'))
+    with open(HANDLER, encoding='utf-8') as fh:     # it reads the self-check's record as it is imported: none here
+        text = re.sub(r"(?m)^SAFEMODE = '.*'$", "SAFEMODE = ''", fh.read())
+    write(os.path.join(package, 'blocklists_ut1.py'), text)
     sys.path.insert(0, os.path.join(tmp, 'pkg'))
     for name in list(sys.modules):
         if name == 'blocklists' or name.startswith('blocklists.'):
