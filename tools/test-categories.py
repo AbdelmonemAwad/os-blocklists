@@ -1104,8 +1104,8 @@ class Trickle:
 
 
 def deadline_tests():
-    """A download ended at DEADLINE whatever the server does, and redirects followed only to HTTPS on the
-    same host (2026-11-19 review)."""
+    """A download ended at DEADLINE whatever the server does (2026-11-19 review), and redirects followed only
+    over HTTPS to a server of UT1's own domain (#37)."""
     saved_open, saved_deadline = categories.URLOPEN, categories.DEADLINE
     categories.DEADLINE = 1
     categories.URLOPEN = lambda request, timeout=None: Trickle()
@@ -1136,18 +1136,27 @@ def deadline_tests():
               'download: the alarm put away after')
     categories.URLOPEN, categories.DEADLINE = saved_open, saved_deadline
     check(URLOPEN == categories.OPENER.open
-          and any(isinstance(h, categories.SameHost) for h in categories.OPENER.handlers)
+          and any(isinstance(h, categories.AtUT1) for h in categories.OPENER.handlers)
           and not any(type(h) is urllib.request.HTTPRedirectHandler for h in categories.OPENER.handlers),
-          'download: through the opener whose redirects are SameHost\'s, and no other redirect handler')
+          'download: through the opener whose redirects are AtUT1\'s, and no other redirect handler')
     request = urllib.request.Request(categories.DOWNLOAD + 'gambling.tar.gz')
-    same = categories.SameHost()
+    handler = categories.AtUT1()
     for target, ok in (('https://dsi.ut-capitole.fr/blacklists/download/mirror/gambling.tar.gz', True),
+                       # UT1's own answer of 2026-12-26 (#37)
+                       ('https://heimdall2.ut-capitole.fr/blacklists/download/gambling.tar.gz', True),
+                       ('https://HEIMDALL2.UT-Capitole.fr:443/blacklists/download/gambling.tar.gz', True),
                        ('http://dsi.ut-capitole.fr/blacklists/download/gambling.tar.gz', False),
+                       ('http://heimdall2.ut-capitole.fr/blacklists/download/gambling.tar.gz', False),
                        ('https://evil.example/gambling.tar.gz', False),
+                       ('https://ut-capitole.fr.evil.example/gambling.tar.gz', False),
+                       ('https://evilut-capitole.fr/gambling.tar.gz', False),
+                       ('https://heimdall2.ut-capitole.fr@evil.example/gambling.tar.gz', False),
+                       ('https:///gambling.tar.gz', False),
                        ('https://dsi.ut-capitole.fr:8443/gambling.tar.gz', False),
+                       ('https://dsi.ut-capitole.fr:99999/gambling.tar.gz', False),
                        ('ftp://ftp.ut-capitole.fr/pub/gambling.tar.gz', False)):
         try:
-            followed = same.redirect_request(request, io.BytesIO(), 302, 'Found', email.message.Message(), target)
+            followed = handler.redirect_request(request, io.BytesIO(), 302, 'Found', email.message.Message(), target)
             got = followed is not None and followed.full_url == target
         except categories.Failed as e:
             got = False if 'refused' in categories.english(e.text) else 'other'
