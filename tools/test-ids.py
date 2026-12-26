@@ -45,17 +45,20 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 SRC = os.path.join(ROOT, 'src')
 SCRIPTS = os.path.join(SRC, 'opnsense', 'scripts', 'blocklists')
+os.environ['SELFCHECK_RECORD'] = ''     # nothing switched off by the self-check, wherever this runs
 sys.path.insert(0, SCRIPTS)
 POSIX = os.name == 'posix'      # a real flock: not the stand-in Windows gets
 if importlib.util.find_spec('fcntl') is None:     # Windows: a lock that always takes
     sys.modules['fcntl'] = types.ModuleType('fcntl')
     sys.modules['fcntl'].LOCK_EX, sys.modules['fcntl'].LOCK_NB, sys.modules['fcntl'].LOCK_UN = 2, 4, 8
+    sys.modules['fcntl'].LOCK_SH = 1
     sys.modules['fcntl'].flock = lambda *args: None
 import ids_list     # noqa: E402
 
 FAILED = []
 CHECKS = [0]
 T0 = int(time.time())           # now: what --remove and --list, run at real time, see as now
+PF_STATES = ids_list.pf_states  # as it is, before run() puts a stand-in in its place
 
 # the firewall's interfaces as FreeBSD's ifconfig -a writes them: a WAN, a LAN with an IPv6 /64, a
 # public DMZ, a tunnel, the loopback; a CARP address
@@ -174,6 +177,7 @@ def main():
     tmp = tempfile.mkdtemp(prefix='blocklists-ids-')
     try:
         run(tmp)
+        reading_tests(tmp)
         config_tests()
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
@@ -573,6 +577,90 @@ def run(tmp):
     check(guard.why('198.51.100.7', ids_list.settings())['text'] == 'the firewall addresses could not be read',
           'ifconfig not read: nothing enters')
     host['ifconfig'] = IFCONFIG
+
+    # pf's states not read: nothing enters, whoever it is - who manages the firewall is not known - and they are
+    # asked again at the next reading
+    states, pf.states, asked = pf.states, None, []
+    ids_list.pf_states = lambda: asked.append(1) or pf.states
+    w = ids_list.Watch()
+    w.once(now=T0 + 1700)
+    log(alert('198.51.100.90', T0 + 1701), alert('198.51.100.200', T0 + 1701))
+    summary = w.once(now=T0 + 1702)
+    check(summary['entered'] == [] and summary['refused'].get('the pf tables could not be read') == 2,
+          'pf\'s states not read: nothing enters, and why is said: %r' % (summary['refused'],))
+    pf.states = states
+    log(alert('198.51.100.90', T0 + 1703), alert('198.51.100.200', T0 + 1703))
+    summary = w.once(now=T0 + 1703)
+    check(summary['entered'] == ['198.51.100.90'] and len(asked) == 2,
+          'pf\'s states read again a second later: the drop enters, whoever manages the firewall does not: %r' % (summary,))
+    ids_list.pf_states = lambda: pf.states
+
+    # config.xml that cannot be read: what was read last stands - the feature goes on, and what is held stays -
+    # and it is asked again at the next reading; a run that never read it enters nothing and lets nothing go
+    w.save()
+    with open(ids_list.CONFIG) as fh:
+        whole = fh.read()
+
+    def cut_short(text, stamp_):
+        with open(ids_list.CONFIG, 'w') as fh:
+            fh.write(text)
+        os.utime(ids_list.CONFIG, (stamp_, stamp_))
+    cut_short(whole[:80], T0 + 90000)
+    log(alert('198.51.100.91', T0 + 1705))
+    flushed = pf.flushes
+    summary = w.once(now=T0 + 1705)
+    held = set(w.state['entries'])
+    check(summary['entered'] == ['198.51.100.91'] and {'198.51.100.90', '198.51.100.91'} <= held and pf.flushes == flushed,
+          'config.xml not read - what it said before stands: a drop enters, what is held stays: %r' % (summary,))
+    w.save()
+    place = w.state['offset']
+    fresh = ids_list.Watch()
+    log(alert('198.51.100.92', T0 + 1706))
+    summary = fresh.once(now=T0 + 1706)
+    check(summary['entered'] == [] and set(fresh.state['entries']) == held and fresh.state['offset'] == place
+          and not fresh.changed and pf.flushes == flushed,
+          'config.xml not read, and never by this run - nothing enters, nothing leaves, its place in the log kept')
+    cut_short(whole, T0 + 90001)
+    summary = fresh.once(now=T0 + 1707)
+    check(summary['entered'] == ['198.51.100.92'], 'config.xml read again - the drop logged meanwhile enters: %r' % (summary,))
+
+
+def reading_tests(tmp):
+    """pf_states() and config.xml as they are read."""
+    import subprocess
+    run, answers = ids_list.subprocess.run, []
+
+    def answer(argv, **kwargs):
+        got = answers.pop(0)
+        if isinstance(got, Exception):
+            raise got
+        return subprocess.CompletedProcess(argv, *got)
+    ids_list.subprocess.run = answer
+    try:
+        answers[:] = [(0, 'all tcp\n', ''), (1, 'all', ''), (-9, 'all', ''), subprocess.TimeoutExpired('pfctl', 120), OSError('x')]
+        check([PF_STATES() for _ in range(5)] == ['all tcp\n', None, None, None, None],
+              'pfctl -ss -vv: read to its end, else not read - not taken for no connection')
+    finally:
+        ids_list.subprocess.run = run
+    if not POSIX:
+        return
+    # a save going on: OPNsense holds the file, has emptied it, and writes it a moment later - waited for
+    import fcntl
+    path = os.path.join(tmp, 'saved.xml')
+    whole = '<opnsense><OPNsense><BlockLists><general><enabled>1</enabled><ids>1</ids></general></BlockLists></OPNsense></opnsense>'
+    with open(path, 'w') as saving:
+        fcntl.flock(saving, fcntl.LOCK_EX)
+
+        def write():
+            saving.write(whole)
+            saving.flush()
+            fcntl.flock(saving, fcntl.LOCK_UN)
+        threading.Timer(0.5, write).start()
+        conf = ids_list.settings(path)
+    check(conf['read'] and conf['on'], 'config.xml in the middle of a save: waited for, not taken for off')
+    with open(path, 'w') as fh:
+        fh.write(whole[:40])
+    check(not ids_list.settings(path)['read'], 'config.xml cut short for good: not read, and said so')
 
 
 def config_tests():

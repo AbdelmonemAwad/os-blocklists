@@ -30,6 +30,9 @@ address 192.0.2.1, both kept for documentation (RFC 2606, RFC 5737). The handler
 here: this looks at what it would give. Switched off, the handler's class is no handler OPNsense takes
 (its base a plain class); PROBE in the environment gives this the class OPNsense would take where the web
 categories are on, so a later check can find it right again and switch them back on.
+
+Prints one JSON object: {"reason": '' or why not}, and "short" beside it where this ran short of something -
+memory, room, a library - and so says nothing of OPNsense (selfcheck_core.shortage()).
 """
 import json
 import os
@@ -37,6 +40,7 @@ import shutil
 import sys
 import tempfile
 
+HERE = os.path.dirname(os.path.abspath(__file__))
 FOLDER = '/usr/local/opnsense/scripts/unbound'
 ARCHIVE = 'selfcheck'
 NAME = 'example.org'
@@ -44,14 +48,28 @@ USER = '192.0.2.1/32'
 PROBE = 'OS_BLOCKLISTS_SELFCHECK_PROBE'     # blocklists_ut1.PROBE
 
 
+def shortage(e):
+    """Whether an exception is this process running short of something, as the self-check tells one. The plugin's
+    folder is on the module search path for this import alone: OPNsense's package is loaded without it."""
+    sys.path.insert(0, HERE)
+    try:
+        import selfcheck_core
+        return selfcheck_core.shortage(e)
+    finally:
+        sys.path.remove(HERE)
+
+
 def probe(folder):
-    """'' where OPNsense's merge takes the handler's policies and names as it should, else why not."""
+    """'' where OPNsense's merge takes the handler's policies and names as it should, else why not. A shortage is
+    raised."""
     sys.path.insert(0, folder)
     os.environ[PROBE] = '1'
     try:
         from blocklists import BaseBlocklistHandler, BlocklistParser
         from blocklists import blocklists_ut1 as ut1
     except Exception as e:
+        if shortage(e):
+            raise
         return "OPNsense's blocklist package or the handler not loaded: %s" % e
     handler_class = getattr(ut1, 'UT1BlocklistHandler', None)
     if not (isinstance(handler_class, type) and issubclass(handler_class, BaseBlocklistHandler)):
@@ -74,6 +92,8 @@ def probe(folder):
         policies = parser._get_policies()
         merged = parser._get_blocklists()
     except Exception as e:
+        if shortage(e):
+            raise
         return "OPNsense's merge stopped on the handler: %s: %s" % (type(e).__name__, e)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
@@ -90,10 +110,12 @@ def probe(folder):
 
 def main(argv):
     try:
-        reason = probe(argv[0] if argv else FOLDER)
+        answer = {'reason': probe(argv[0] if argv else FOLDER)}
     except Exception as e:      # an answer all the same: the check's reason
-        reason = 'stopped: %s' % e
-    print(json.dumps({'reason': reason}))
+        answer = {'reason': 'stopped: %s' % e}
+        if shortage(e):
+            answer['short'] = '%s: %s' % (type(e).__name__, e)
+    print(json.dumps(answer))
     return 0
 
 

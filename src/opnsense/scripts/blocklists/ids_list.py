@@ -32,8 +32,8 @@ more). A lone SYN - a scan rule's, or one forged with another's address - never 
 
 WHAT NEVER ENTERS (Guard): the firewall's own addresses - every interface's from ifconfig, read again
 before anything enters where the last reading is older than OWN_FRESH seconds; its virtual IPs and the
-external addresses of its 1:1 and outbound NAT, from config.xml - none at all where ifconfig cannot be
-read; loopback, multicast, unspecified, link-local, this network, reserved and broadcast; what the
+external addresses of its 1:1 and outbound NAT, from config.xml - none at all where ifconfig, or pf's
+states below, cannot be read; loopback, multicast, unspecified, link-local, this network, reserved and broadcast; what the
 firewall depends on or is managed from: its gateways and their monitor addresses (and a dynamic gateway's,
 from /tmp), its DNS servers (config.xml, /etc/resolv.conf, Unbound's DNS over TLS servers), its VPN peers
 (IPsec remote gateways, WireGuard endpoints, OpenVPN remotes - a peer named by its host name resolved),
@@ -52,7 +52,8 @@ once a minute to put back what it lost. The rules hook blocks it as the plugin's
 Direction the page says. With "Cut open connections" on, a reading cuts the states of the addresses it
 just entered - their ids from pfctl -ss -vv, killed one by one - and, where os-xgs-npu is installed and
 outbound is blocked too, drops their connections on the coprocessor first; cut.py, every minute, hands
-an address back from hardware when it leaves. At most BUDGET addresses enter in one reading (the rest at
+an address back from hardware when it leaves. While the self-check has the block rules switched off nothing
+is cut: nothing blocks these addresses then. At most BUDGET addresses enter in one reading (the rest at
 the next) and CAP are held: past it, those whose last drop is the oldest leave first. One line in the
 system log a reading.
 
@@ -85,6 +86,7 @@ import xml.etree.ElementTree as ET
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import categories                                                        # noqa: E402
+import config_xml                                                        # noqa: E402
 import cut                                                               # noqa: E402
 import ja4_cut                                                           # noqa: E402
 import safemode                                                          # noqa: E402
@@ -227,7 +229,7 @@ def settings(path=None):
     """What config.xml says: {'read', 'on', 'wanted', 'minutes', 'outside', 'never' (networks), 'cut', 'problem'
     (T or None), 'alias' ('ready', 'missing', 'off', 'not external'), 'root' (the tree, or None)}."""
     try:
-        root = ET.parse(path or CONFIG).getroot()
+        root = config_xml.root(path or CONFIG)
     except (OSError, ET.ParseError):
         return {'read': False, 'on': False, 'minutes': MINUTES[0], 'outside': True, 'never': [], 'cut': False,
                 'problem': T('config.xml could not be read'), 'alias': 'missing', 'root': None}
@@ -261,11 +263,12 @@ def settings(path=None):
         state = 'not external'
     else:
         state = 'ready'
-    # wanted: turned on by the owner, whatever the safe mode (the self-check's in_use() reads it)
+    # wanted: turned on by the owner, whatever the safe mode (the self-check's in_use() reads it); cut: not
+    # while the block rules are off, as cut.py
     wanted = value('enabled', '1') == '1' and value('ids', '0') == '1'
     return {'read': True, 'on': wanted and not held, 'wanted': wanted,
             'minutes': minutes, 'outside': value('ids_outside', '1') != '0', 'never': networks_in(value('ids_never', '')),
-            'cut': value('cut', '0') == '1', 'problem': problem, 'alias': state, 'root': root}
+            'cut': value('cut', '0') == '1' and not safemode.held('rules'), 'problem': problem, 'alias': state, 'root': root}
 
 
 def from_config(root):
@@ -390,11 +393,12 @@ def resolve(names, wait=RESOLVE_WAIT):
 
 
 def pf_states():
-    """`pfctl -ss -vv`, or '' where it cannot be read."""
+    """`pfctl -ss -vv`, or None where it could not be read to its end."""
     try:
-        return subprocess.run([PFCTL, '-ss', '-vv'], capture_output=True, text=True, timeout=120).stdout
+        r = subprocess.run([PFCTL, '-ss', '-vv'], capture_output=True, text=True, timeout=120)
     except (OSError, subprocess.SubprocessError):
-        return ''
+        return None
+    return r.stdout if r.returncode == 0 else None
 
 
 class Guard:
@@ -431,10 +435,11 @@ class Guard:
             self.peers_at = now
             self.peers = resolve(self.config['names'])
         if states and (self.states_at is None or now - self.states_at >= OWN_FRESH):
-            self.states_at = now
             self.text = pf_states()
+            self.states_at = None if self.text is None else now     # not read: asked again at the next reading
             self.build()                # the firewall's addresses just read, to tell its own end of a state
-            self.managers = self.managing(self.text)
+            if self.text is not None:
+                self.managers = self.managing(self.text)
         self.build()
 
     def managing(self, text):
@@ -632,8 +637,11 @@ class Watch:
         # and the self-check's record: switched off by it, this stops within a reading, not at the next minute
         m = (m, safemode.since())
         if m != self.config_mtime or self.conf is None:
-            self.config_mtime, self.conf = m, settings()
-            self.guard.configure(self.conf['root'])
+            conf = settings()
+            # not read: what was read last stands, and it is asked again at the next reading
+            if conf['read'] or self.conf is None:
+                self.config_mtime, self.conf = m, conf
+                self.guard.configure(self.conf['root'])
         self.guard.refresh(now, RUNTIME_EVERY)
 
     def once(self, now=None):
@@ -644,6 +652,10 @@ class Watch:
         summary = {'run': int(now), 'entered': [], 'again': 0, 'expired': 0, 'removed': 0, 'capped': 0,
                    'refiltered': 0, 'refused': {}, 'deferred': 0}
         changed = False
+        if not conf['read']:
+            # config.xml not read, and never yet by this run: nothing enters, and nothing leaves
+            self.changed = changed
+            return summary
         if not conf['on']:
             # off: every address leaves, the table is emptied, and the log is taken from its end when it
             # is turned on again
@@ -704,7 +716,7 @@ class Watch:
                 table['error'] = error
                 log('the table %s not filled: %s' % (ALIAS, english(error)))
             elif summary['entered'] and conf['cut']:
-                killed, dropped = cut_now(summary['entered'], self.guard.text or pf_states())
+                killed, dropped = cut_now(summary['entered'], self.guard.text or pf_states() or '')
                 summary['cut'] = killed
                 if dropped is not None:
                     summary['dropped'] = dropped
@@ -767,6 +779,8 @@ class Watch:
                             self.guard.refresh(now, OWN_FRESH, states=True)
                             fresh = True
                         why = self.guard.why(event['src'], conf)
+                        if why is None and self.guard.text is None:
+                            why = T('the pf tables could not be read')      # who manages the firewall is not known now
                     if why is not None:
                         key = why['text']
                         summary['refused'][key] = summary['refused'].get(key, 0) + 1
@@ -858,7 +872,9 @@ def page():
     off = T('off: nothing the IPS drops is entered')
     recorded = state.get('message') if isinstance(state.get('message'), list) else []
     rest = [p for p in recorded if not (isinstance(p, dict) and p.get('text') in (held['text'], off['text']))]
-    return {'on': conf['on'], 'minutes': conf['minutes'], 'outside': conf['outside'], 'problem': conf['problem'],
+    # wanted: turned on in Settings, on now or held off by the self-check, which the page then says
+    return {'on': conf['on'], 'wanted': conf.get('wanted', False), 'minutes': conf['minutes'],
+            'outside': conf['outside'], 'problem': conf['problem'],
             'alias': conf['alias'], 'entries': len(entries) if conf['on'] else 0,
             'message': [held if conf['on'] else off] + (rest if conf['on'] else []),
             'last_run': last.get('run')}

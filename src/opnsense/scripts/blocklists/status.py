@@ -33,10 +33,12 @@ import xml.etree.ElementTree as ET
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import categories                                                        # noqa: E402
+import config_xml                                                        # noqa: E402
 import cut                                                               # noqa: E402
 import ids_list                                                          # noqa: E402
 import ja4_cut                                                           # noqa: E402
 import policies                                                          # noqa: E402
+import safemode                                                          # noqa: E402
 
 CONFIG = '/conf/config.xml'
 PFCTL = '/sbin/pfctl'
@@ -107,7 +109,7 @@ def inside_rules(path=None):
 
 def main():
     try:
-        root = ET.parse(CONFIG).getroot()
+        root = config_xml.root(CONFIG)
     except (OSError, ET.ParseError):
         print(json.dumps({'error': 'config.xml could not be read'}))
         return
@@ -183,6 +185,8 @@ def main():
 
     print(json.dumps({
         'enabled': enabled,
+        # why nothing the lists hold is blocked, where the self-check has the block rules switched off
+        'rules': categories.SAFE_MODE if enabled and safemode.held('rules') else '',
         'direction': (general.findtext('direction') if general is not None else None) or 'both',
         'lists': lists,
         'feeds': feeds,

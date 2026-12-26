@@ -59,6 +59,7 @@ import xml.etree.ElementTree as ET
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import categories                                                        # noqa: E402
+import config_xml                                                        # noqa: E402
 import cut                                                               # noqa: E402
 from categories import T, english                                       # noqa: E402
 
@@ -417,7 +418,7 @@ def totals():
 def config_root(path=None):
     """config.xml's root element, or None where it cannot be read."""
     try:
-        return ET.parse(path or categories.CONFIG).getroot()
+        return config_xml.root(path or categories.CONFIG)
     except (OSError, ET.ParseError):
         return None
 

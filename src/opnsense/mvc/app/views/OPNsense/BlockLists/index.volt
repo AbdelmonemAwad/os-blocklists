@@ -120,7 +120,7 @@
             const blocked = lists.reduce(function (n, l) { return n + (l.in_blocked || 0) + (l.out_blocked || 0); }, 0);
             const countries = data.countries || [];
             const no_geoip = countries.length && !data.geoip_source;
-            $cards.append(card(!data.enabled ? '' : (no_geoip || !lists.length ? 'warn' : 'ok'), 'fa-list', "{{ lang._('Lists') }}",
+            $cards.append(card(!data.enabled ? '' : (data.rules || no_geoip || !lists.length ? 'warn' : 'ok'), 'fa-list', "{{ lang._('Lists') }}",
                 data.enabled ? String(lists.length) : "{{ lang._('off') }}",
                 no_geoip ? "{{ lang._('no GeoIP source set') }}" :
                     count(entries) + ' ' + "{{ lang._('addresses and networks') }}" + (countries.length ? ' · ' + countries.join(' ') : '')));
@@ -133,9 +133,10 @@
             const web = data.categories || {};
             const webChosen = (web.chosen || []).length;
             const webApplied = (web.applied || []).length;
-            $cards.append(card(!webChosen ? '' : (!data.enabled || !web.unbound || webApplied < webChosen ? 'warn' : 'ok'),
-                'fa-globe', "{{ lang._('Web categories') }}", String(webApplied),
-                !webChosen ? "{{ lang._('none chosen') }}" : (!data.enabled ? "{{ lang._('Block Lists is off') }}" :
+            /* switched off by the self-check, Unbound is given none of them: the tab's line says why */
+            $cards.append(card(!webChosen ? '' : (!data.enabled || !web.unbound || web.held_off || webApplied < webChosen ? 'warn' : 'ok'),
+                'fa-globe', "{{ lang._('Web categories') }}", webChosen && web.held_off ? "{{ lang._('off') }}" : String(webApplied),
+                !webChosen ? "{{ lang._('none chosen') }}" : (web.held_off ? '' : !data.enabled ? "{{ lang._('Block Lists is off') }}" :
                     (!web.unbound ? "{{ lang._('Unbound DNS is off') }}" : count(web.names) + ' ' + "{{ lang._('names in Unbound DNS') }}"))));
             const ja4 = data.ja4.listed.length;
             $cards.append(card(ja4 && data.ja4.problem ? 'warn' : (ja4 ? 'ok' : ''), 'fa-hand-paper-o',
@@ -144,6 +145,8 @@
 
             $('#bl-project').toggle(!!data.project.installed);
             $('#bl-lists-none').toggle(!data.lists.length);
+            /* the block rules switched off by the self-check: the lists are filled, and block nothing */
+            $('#bl-rules-off').text(plain("{{ lang._('Block rules') }}" + ': ' + (data.rules || ''))).toggle(!!data.rules);
             /* only where a "from inside" rule was given to pf: a command-and-control list, outbound
                blocked, an interface that counts as inside */
             $('#bl-inside-note').toggle(data.lists.some(function (l) { return l.inside; }));
@@ -167,14 +170,18 @@
             $('#bl-cat-unbound').toggle(!web.unbound);
             $('#bl-cat-line').text(plain((web.busy ? "{{ lang._('being fetched now') }}" + ' · ' : '') +
                 (web.error || web.message || "{{ lang._('not run yet') }}")));
-            $('#bl-cat-total').text(plain(webApplied ? count(web.names) + ' ' + "{{ lang._('names at the most') }}" + ', ' +
+            $('#bl-cat-total').text(plain(webApplied && !web.held_off ? count(web.names) + ' ' + "{{ lang._('names at the most') }}" + ', ' +
                 size(web.memory) + ' ' + "{{ lang._('in Unbound, an estimate') }}" : '-'));
 
-            /* the IPS drops tab: why nothing is entered, where something keeps it; how many are held */
+            /* the IPS drops tab: why nothing is entered, where something keeps it - the self-check too, which
+               turns nothing off in Settings; how many are held, and that nothing blocks them while the self-check
+               has the block rules switched off */
             const ids = data.ids || {};
-            ids_off = ids.on === false;
+            ids_off = ids.on === false && !ids.wanted;
             $('#bl-ids-empty').text(plain(ids_empty()));
-            $('#bl-ids-problem').text(plain(ids.problem || '')).toggle(!!(ids.on && ids.problem));
+            $('#bl-ids-problem').text(plain(ids.problem || '')).toggle(!!((ids.on || ids.wanted) && ids.problem));
+            $('#bl-ids-rules-off').text(plain("{{ lang._('Block rules') }}" + ': ' + (data.rules || '')))
+                .toggle(!!(data.rules && (ids.on || ids.wanted)));
             $('#bl-ids-line').text(plain(ids.error || ids.message || "{{ lang._('not run yet') }}"));
 
             /* the Web policies tab (2026-11-19): User Identity there or not, why no one is held, how many
@@ -198,6 +205,9 @@
                         .replace('%s', count(theirs.over)).replace('%s', count(theirs.cap)) : '') +
                     (theirs.pending ? ' · ' + "{{ lang._('the rebuild of the Unbound blocklist is owed to the next run') }}" : '') +
                     (!web.unbound ? ' · ' + "{{ lang._('Unbound DNS is off') }}" : '');
+                if (web.held_off) {
+                    dns = web.message;     /* the self-check's line: Unbound is given nothing meanwhile */
+                }
             }
             $('#bl-pol-dns').text(plain(dns));
             /* domain members most likely asking their domain controllers, not Unbound: said under By DNS */
@@ -625,6 +635,7 @@
 
 <div class="tab-content content-box">
     <div id="lists" class="tab-pane active">
+        <div id="bl-rules-off" class="alert alert-warning" role="alert" style="display: none; margin: 15px 15px 0;"></div>
         <div class="bl-bar clearfix">
             <span class="pull-right">
                 <span><i class="fa fa-info-circle fa-sm fa-fw text-primary"></i> <small>{{ lang._('full help') }}</small> <a href="#"><i class="fa fa-toggle-off fa-fw text-danger" id="show_all_help_lists"></i></a></span>
@@ -821,6 +832,7 @@
         <div class="hidden text-muted bl-note" data-for="help_for_ids">
             {{ lang._('The sources of what the Intrusion Detection IPS policy dropped on connections it saw established over TCP, each blocked by this page until the time after its last drop is over; its open connections are cut where Cut open connections is on, and on the coprocessor of a Sophos XGS where os-xgs-npu Cut in hardware is on and Direction is Both ways. Never the firewall itself, what it depends on or who manages it, nor Never block. Set in Settings: Block what the IPS drops, Keep an address, Outside addresses only and Never block. The list starts empty after a reboot where /var is kept in memory.') }}
         </div>
+        <div id="bl-ids-rules-off" class="alert alert-warning" role="alert" style="display: none; margin: 0 15px 10px;"></div>
         <div id="bl-ids-problem" class="alert alert-warning" role="alert" style="display: none; margin: 0 15px 10px;"></div>
         <div style="padding: 0 15px 5px;">
             {{ lang._('IPS drops') }}: <span id="bl-ids-line">-</span>

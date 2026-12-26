@@ -37,6 +37,7 @@ sys.path.insert(0, os.path.join(ROOT, 'src', 'opnsense', 'scripts', 'blocklists'
 if importlib.util.find_spec('fcntl') is None:     # Windows: the scripts lock with it; nothing here locks
     sys.modules['fcntl'] = types.ModuleType('fcntl')
     sys.modules['fcntl'].LOCK_EX, sys.modules['fcntl'].LOCK_NB, sys.modules['fcntl'].LOCK_UN = 2, 4, 8
+    sys.modules['fcntl'].LOCK_SH = 1
     sys.modules['fcntl'].flock = lambda *args: None
 import lookup       # noqa: E402
 

@@ -31,7 +31,9 @@ the system log, under blocklists.
 
 What a list held is forgotten once the list is no longer watched - unchosen, switched off, left to
 os-xgs-npu, or the cut or Block Lists turned off - so a list watched again starts from nothing and cuts
-what it names, as its first run did. Until 2026-10-29 it was kept, and a connection opened while the
+what it names, as its first run did. So it is while the self-check has the block rules switched off
+(selfcheck.py, safemode.py): nothing blocks a listed address then, so nothing is cut or dropped for one, and
+what was dropped on the coprocessor is handed back. Until 2026-10-29 it was kept, and a connection opened while the
 list was off was compared with it, found old, and never cut. It is written only when the table
 changed - a list of 15,000 entries was rewritten every minute, a third of a megabyte each time - and
 by one run at a time: the page's Apply and the minute's run wrote the same files.
@@ -57,6 +59,10 @@ import tempfile
 import threading
 import time
 import xml.etree.ElementTree as ET
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import config_xml                                                        # noqa: E402
+import safemode                                                          # noqa: E402
 
 CONFIG = '/conf/config.xml'
 STATE_DIR = '/var/db/os-blocklists/cut'
@@ -265,7 +271,7 @@ def outbound_blocked(path=None):
     frames stop), so nothing is dropped in hardware then - the pf cut goes on as before, and the
     connection made again is let through."""
     try:
-        root = ET.parse(path or CONFIG).getroot()
+        root = config_xml.root(path or CONFIG)
     except (OSError, ET.ParseError):
         return True
     return (root.findtext('OPNsense/BlockLists/general/direction') or 'both') == 'both'
@@ -291,7 +297,7 @@ def watched_lists(path=CONFIG):
     """This plugin's own lists, when the setting says to cut, less those os-xgs-npu's XGS: Settings
     watches itself; None when config.xml cannot be read - nothing is cut then, and nothing forgotten."""
     try:
-        root = ET.parse(path).getroot()
+        root = config_xml.root(path)
     except (OSError, ET.ParseError):
         return None
     general = 'OPNsense/BlockLists/general/'
@@ -439,7 +445,8 @@ def forget(watched):
 
 def run():
     status = load(STATUS, {})
-    lists = watched_lists()
+    rules_off = safemode.held('rules')      # switched off, or on again and the filter not reloaded yet
+    lists = [] if rules_off else watched_lists()
     read = lists is not None
     lists = lists or []
     summary = {'lists': {}, 'cut': 0, 'run': int(time.time()), 'watched': lists}
@@ -521,7 +528,9 @@ def run():
     for name, info in summary['lists'].items():
         totals[name] = totals.get(name, 0) + info.get('cut', 0)
     summary['totals'] = totals
-    if not read:
+    if rules_off:
+        summary['message'] = 'cut when listed: nothing is cut, the self-check switched the block rules off'
+    elif not read:
         summary['message'] = 'cut when listed: config.xml could not be read'
     elif not lists:
         summary['message'] = 'cut when listed: no list watched'
@@ -534,6 +543,7 @@ def run():
         summary['message'] = 'cut when listed: ' + ', '.join(parts)
         if 'dropped' in summary:
             summary['message'] += '; ' + dropped_said(summary['dropped'])
+    if lists or rules_off:
         if summary.get('released') == UNKNOWN:
             summary['message'] += ('; how many were handed back from hardware now is not known, tried again at '
                                    'the next run')

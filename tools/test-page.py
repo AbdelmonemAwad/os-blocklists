@@ -210,6 +210,26 @@ out.idsEmpty = [];
 idsWith(false); out.idsEmpty.push(idsLoad([]));
 idsWith(true); out.idsEmpty.push(byId('bl-ids-empty').getText(), idsLoad([]), idsLoad([{}]));
 idsWith(false); idsLoad([]); idsWith(true); out.idsEmpty.push(byId('bl-ids-empty').getText());
+/* what the self-check holds: the IPS drops with their setting on, the block rules, the web categories */
+const WHY = 'switched off by the self-check: something changed';
+const idsLines = () => ({problem: line('bl-ids-problem'), rules: line('bl-ids-rules-off'), empty: idsLoad([])});
+const heldWith = (ids, rules) => { const s = copy(base); s.ids = ids; s.rules = rules; R.status(s); return idsLines(); };
+out.held = {
+    idsOff: heldWith({on: false, wanted: true, problem: WHY}, ''),
+    rulesOff: heldWith({on: true, wanted: true, problem: null, entries: 2}, WHY),
+    rulesOffIdsNotOn: heldWith({on: false, wanted: false, problem: null}, WHY),
+    notOn: heldWith({on: false, wanted: false, problem: WHY}, ''),
+};
+const card = i => byId('bl-cards').children[i].getText();
+const catsWith = held => { const s = copy(base); s.categories.chosen = s.categories.applied = ['games'];
+    s.categories.names = 34000; s.categories.memory = 27880000; s.categories.held_off = held;
+    s.categories.message = held ? WHY : 'unchanged'; R.status(s);
+    return {card: card(3), cls: byId('bl-cards').children[3].cls, total: line('bl-cat-total').text,
+            last: line('bl-cat-line').text, dns: line('bl-pol-dns').text}; };
+out.held.catsOn = catsWith(false);
+out.held.catsOff = catsWith(true);
+s = copy(base); s.categories.held_off = true; s.categories.message = WHY; R.status(s);
+out.held.catsNone = {card: card(3), cls: byId('bl-cards').children[3].cls};
 console.log(JSON.stringify(out));
 '''
 
@@ -367,6 +387,22 @@ def main():
                        ('grid-seen', 'No fingerprint seen: the end of the TLS log of the Intrusion Detection holds none.')):
         check(empty[grid] == [text, None, None, text, None],
               'empty line of %s: none, a search, a row, none again, a failed call - %r' % (grid, empty[grid]))
+    why = 'switched off by the self-check: something changed'
+    kept = out['held']
+    check(kept['idsOff'] == {'problem': {'text': why, 'shown': True}, 'rules': {'text': 'Block rules: ', 'shown': False}, 'empty': held},
+          'IPS drops: held off by the self-check, the setting on - why, and not "turn it on in Settings": %r' % (kept['idsOff'],))
+    check(kept['rulesOff']['rules'] == {'text': 'Block rules: ' + why, 'shown': True} and not kept['rulesOff']['problem']['shown'],
+          'IPS drops: the block rules held off - said where the addresses held are shown: %r' % (kept['rulesOff'],))
+    check(not kept['rulesOffIdsNotOn']['rules']['shown'] and not kept['notOn']['problem']['shown'] and kept['notOn']['empty'] == off,
+          'IPS drops: turned off in Settings - nothing of the self-check said: %r %r' % (kept['rulesOffIdsNotOn'], kept['notOn']))
+    check('34,000 names in Unbound DNS' in kept['catsOn']['card'] and kept['catsOn']['total'].startswith('34,000 names at the most')
+          and kept['catsOn']['dns'].startswith('5 addresses given to Unbound DNS'),
+          'Web categories: applied - the card, the total and By DNS count them: %r' % (kept['catsOn'],))
+    check('names in Unbound DNS' not in kept['catsOff']['card'] and 'off' in kept['catsOff']['card'] and 'warn' in kept['catsOff']['cls']
+          and kept['catsOff']['total'] == '-' and kept['catsOff']['last'] == why and kept['catsOff']['dns'] == why,
+          'Web categories: held off by the self-check - no name said to be in Unbound DNS: %r' % (kept['catsOff'],))
+    check('0none chosen' in kept['catsNone']['card'] and 'warn' not in kept['catsNone']['cls'],
+          'Web categories: held off with none chosen - the card as before: %r' % (kept['catsNone'],))
     texts()
     layout()
     print('%d of %d checks failed' % (len(FAILED), CHECKS[0]) if FAILED else '%d checks passed' % CHECKS[0])

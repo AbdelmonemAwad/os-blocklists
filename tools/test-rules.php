@@ -139,6 +139,8 @@ namespace {
         return filter_var($a, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) !== false;
     }
 
+    /* no self-check record of the machine the tests run on */
+    define('BLOCKLISTS_SELFCHECK_RECORD', '/nonexistent/selfcheck.json');
     require $root . '/src/etc/inc/plugins.inc.d/blocklists.inc';
 
     /*

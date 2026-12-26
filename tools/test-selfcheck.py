@@ -8,24 +8,36 @@
 # with this file or any part of it as its input. Each such work keeps these lines and the
 # BSD-2-Clause licence text, as the licence's first condition requires. Removing, shortening or
 # rewording these lines, or presenting such a work without them, infringes the author's copyright.
-"""The self-check and its safe mode (selfcheck.py, safemode.py, selfcheck_unbound.py; 2026-12-01), with
-OPNsense, pf, ifconfig, Suricata's log, PHP and the system log stood in for. No OPNsense, no root:
+"""Block Lists' own checks for its self-check (src/opnsense/scripts/blocklists/selfcheck.py), what reads its
+safe mode and what switches a part off, with OPNsense, pf, ifconfig, Suricata's log, PHP and the system log
+stood in for; the common part, os-xgs-npu's kit, is tools/test-selfcheck-core.py's. No OPNsense, no root:
 
     python3 tools/test-selfcheck.py
 
-The switch: a part with a failed check of its own off, the time it went off kept while it stays off, back
-on at the first run in which its checks pass, a check of no part never switching anything; a check that
-stops is failed; the record written before the change is made, each change made once, an error line for
-each failed check of a part (the problem reporter's), a warning for one of no part. The readers: the IPS
-drops' settings off with the self-check's text, and their minute's watcher seeing the record change; the
-web categories' runs and page; the Unbound handler giving nothing, and loading where OPNsense's base class
-is gone. selfcheck_unbound.py against a stand-in of OPNsense's blocklist package: passing as 26.7.10 is,
-failing where its merge asks for more. Each check against what it reads: OPNsense's IDS model and
-Suricata template, the blocked alerts of eve.json, ifconfig's addresses and pf's states as the IPS drops'
-guard reads them, pf's tables, selfcheck.php's answer. And where the hooks, the installers, configd and
-the removal start, run and take it. The rules hook's side and selfcheck.php's are tools/test-selfcheck.php's.
+  - the rules as opnsense/core 26.7's own Firewall classes write them (tools/fixtures/selfcheck-rules-26.7.json,
+    the hook's and the dry run's own list): the kit's judgement and judge_rules() find nothing wrong; a table,
+    an interface, quick, the action or the description dropped is found, and so is no "in", "out" or "from
+    inside" line written;
+  - what could not be looked at - no memory, a program ended by a signal, not in time or not started for want of a
+    library - is no answer of a check, and switches nothing off or on;
+  - each check against what it reads: OPNsense's IDS model and Suricata template, the blocked alerts of
+    eve.json, ifconfig's addresses and pf's states as the IPS drops' guard reads them, the Unbound probe's
+    answer, the files, the services a feature needs, pf's tables, Unbound's blocklist;
+  - in_use(), switch() and residue(); a run of the kit over the plugin's checks switching the IPS drops off,
+    and only it, the record read by the IPS drops as off;
+  - the readers: the generated safemode.py, the IPS drops' settings and their minute's watcher, the web
+    categories' runs and page, the Unbound handler giving nothing and loading where OPNsense's base class is
+    gone; selfcheck_unbound.py against a stand-in of OPNsense's blocklist package, passing as 26.7.10 is and
+    failing where its merge asks for more;
+  - with PHP: the rules hook registering nothing while the rules are off, catching an error of OPNsense's,
+    and its dry run's own list registered in the dry run only; the kit's probe running the hook through a
+    stand-in of OPNsense's firewall classes, rules-render passing as 26.7 writes the rules and failing where a
+    table or an interface is dropped, the rules are written as another action or not at all, or the hook
+    stops on the owner's lists; the warning in OPNsense's status;
+  - where the installers take away the self-check's files of the releases before the kit.
 Documentation addresses throughout.
 """
+import errno
 import importlib
 import importlib.util
 import io
@@ -44,11 +56,14 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 SRC = os.path.join(ROOT, 'src')
 SCRIPTS = os.path.join(SRC, 'opnsense', 'scripts', 'blocklists')
+HOOK = os.path.join(SRC, 'etc', 'inc', 'plugins.inc.d', 'blocklists.inc')
+STATUS = os.path.join(SRC, 'opnsense', 'mvc', 'app', 'library', 'OPNsense', 'System', 'Status', 'BlockListsStatus.php')
 HANDLER = os.path.join(SRC, 'opnsense', 'scripts', 'unbound', 'blocklists', 'blocklists_ut1.py')
 sys.path.insert(0, SCRIPTS)
 if importlib.util.find_spec('fcntl') is None:     # Windows: a lock that always takes
     sys.modules['fcntl'] = types.ModuleType('fcntl')
     sys.modules['fcntl'].LOCK_EX, sys.modules['fcntl'].LOCK_NB, sys.modules['fcntl'].LOCK_UN = 2, 4, 8
+    sys.modules['fcntl'].LOCK_SH = 1
     sys.modules['fcntl'].flock = lambda *args: None
 if importlib.util.find_spec('syslog') is None:    # Windows: the levels only; nothing is logged here
     sys.modules['syslog'] = types.ModuleType('syslog')
@@ -58,11 +73,13 @@ import categories       # noqa: E402
 import ids_list         # noqa: E402
 import safemode         # noqa: E402
 import selfcheck        # noqa: E402
+import selfcheck_core as core   # noqa: E402
 import selfcheck_unbound    # noqa: E402
 
 FAILED = []
 CHECKS = [0]
 RECORD_PATH = '/var/db/os-blocklists/selfcheck.json'
+PHP = shutil.which('php')
 
 
 def check(ok, what):
@@ -81,6 +98,11 @@ def put_record(off, mtime=None):
     write(safemode.RECORD, json.dumps({'run': 1, 'off': off}))
     if mtime is not None:
         os.utime(safemode.RECORD, (mtime, mtime))
+
+
+def drop_record():
+    if os.path.exists(safemode.RECORD):
+        os.unlink(safemode.RECORD)
 
 
 # As FreeBSD's ifconfig -a writes them (test-ids.py's): a WAN, a LAN with an IPv6 /64 and a CARP address,
@@ -291,9 +313,55 @@ def probe(folder):
 
 
 class Done:
-    def __init__(self, stdout='', returncode=0):
-        self.stdout, self.returncode, self.stderr = stdout, returncode, ''
+    def __init__(self, stdout='', returncode=0, stderr=''):
+        self.stdout, self.returncode, self.stderr = stdout, returncode, stderr
 
+
+def looked(function):
+    """A check's answer, or ('no answer', why) where it could not look."""
+    try:
+        return function()
+    except core.Unlooked as error:
+        return 'no answer', str(error)
+
+
+def short(*args, **kwargs):
+    raise OSError(errno.ENOMEM, 'Cannot allocate memory')
+
+
+# how a program does not answer: ended by the kernel, not in time, not started for want of a library
+LINKER = 'ld-elf.so.1: Shared object "libx.so.1" not found, required by "x"'
+
+
+def late(argv, timeout=60, **kw):
+    raise subprocess.TimeoutExpired(argv, timeout)
+
+
+SILENT = (('ended by a signal', lambda argv, timeout=60, **kw: Done('', -9)), ('not in time', late),
+          ('not started, a library away', lambda argv, timeout=60, **kw: Done('', 1, LINKER)))
+
+
+def not_done(part, now_off):
+    """What selfcheck.switch() says was not done; '' where it was."""
+    try:
+        selfcheck.switch(part, now_off)
+        return ''
+    except RuntimeError as error:
+        return str(error)
+
+
+def fixture():
+    with open(os.path.join(HERE, 'fixtures', 'selfcheck-rules-26.7.json'), encoding='utf-8') as fh:
+        return json.load(fh)['rules']
+
+
+def text_of(rules, old, new, only=None):
+    """The rules, their text changed (old to new) where `only` is in the description, or in every one."""
+    return [dict(r, text=r['text'].replace(old, new)) if only is None or only in r['conf'].get('descr', '') else r
+            for r in rules]
+
+
+# ------------------------------------------------------------------------------------------- the readers
 
 def test_safemode(tmp):
     check(safemode.off('rules') is None and safemode.record() == {}, 'safemode: no record - nothing off')
@@ -306,258 +374,43 @@ def test_safemode(tmp):
     check(safemode.off('rules') is None, 'safemode: a part named but not as selfcheck.py writes one - not off')
     check(safemode.off('categories') is None, 'safemode: a part not named - on')
     check(safemode.since() == 1000, 'safemode: since() is the record\'s time')
+    os.environ['SELFCHECK_RECORD'] = ''
+    try:
+        check(safemode.off('ids') is None and safemode.since() is None,
+              "safemode: SELFCHECK_RECORD '' - no record read, as the self-check's probes look")
+    finally:
+        del os.environ['SELFCHECK_RECORD']
     os.unlink(safemode.RECORD)
     check(safemode.since() is None, 'safemode: since() of no record - None')
-
-
-def test_decide():
-    ok = lambda cid, part: {'id': cid, 'part': part, 'ok': True, 'reason': ''}          # noqa: E731
-    bad = lambda cid, part: {'id': cid, 'part': part, 'ok': False, 'reason': 'x'}       # noqa: E731
-    first = [ok('rules-api', 'rules'), bad('rules-render', 'rules'), ok('ids-states', 'ids'), bad('files', None)]
-    off, entered, left = selfcheck.decide({}, first, 100, '26.7.10')
-    check(off == {'rules': {'since': 100, 'checks': ['rules-render'], 'opnsense': '26.7.10'}},
-          'decide: the part of the failed check off, by that check, on that version: %r' % (off,))
-    check(entered == ['rules'] and left == [], 'decide: the part just switched off is entered')
-    off2, entered, left = selfcheck.decide(off, first + [bad('rules-api', 'rules')], 200, '26.7.11')
-    check(off2['rules']['since'] == 100 and off2['rules']['opnsense'] == '26.7.10'
-          and off2['rules']['checks'] == ['rules-render', 'rules-api'],
-          'decide: still off - since and the version it went off on kept, the checks failing now named')
-    check(entered == [] and left == [], 'decide: still off - nothing entered or left')
-    off3, entered, left = selfcheck.decide(off2, [ok('rules-api', 'rules'), ok('rules-render', 'rules')], 300, '26.7.11')
-    check(off3 == {} and left == ['rules'], 'decide: every check of its own passing - back on')
-    off4, entered, left = selfcheck.decide({}, [bad('files', None), bad('services', None)], 400, '')
-    check(off4 == {} and entered == [], 'decide: checks of no part switch nothing off')
-    off5, entered, left = selfcheck.decide({'gone': {'since': 1}}, [], 500, '')
-    check(off5 == {} and left == [], 'decide: a part not of this version in the record is neither kept nor left')
-    off6, _, _ = selfcheck.decide({'ids': 'bad'}, [bad('ids-states', 'ids')], 600, '26.7.10')
-    check(off6['ids']['since'] == 600, 'decide: a record of a part not as written - taken as new')
-
-
-STUBBED = ('switch', 'log', 'version', 'plugin_version', 'from_php', 'residue', 'in_use', 'RECHECK_DELAY')
-
-
-def test_selfcheck(tmp):
-    kept = {name: getattr(selfcheck, name) for name in STUBBED}
-    checks = list(selfcheck.CHECKS)
-    try:
-        stubbed_selfcheck(tmp)
-    finally:
-        for name, value in kept.items():
-            setattr(selfcheck, name, value)
-        selfcheck.CHECKS[:] = checks
-
-
-def stubbed_selfcheck(tmp):
-    calls, lines = [], []
-    selfcheck.switch = lambda part, now_off: calls.append((part, now_off))
-    selfcheck.log = lambda priority, message: lines.append((priority, message))
-    selfcheck.version = lambda path: '26.7.10'
-    selfcheck.plugin_version = lambda: '1.0.5'
-    selfcheck.RECHECK_DELAY = 0
-    uses = {'rules': True, 'ids': True, 'categories': True}
-    selfcheck.in_use = lambda: dict(uses)
-    php = [{'id': 'rules-api', 'part': 'rules', 'ok': True, 'reason': ''},
-           {'id': 'rules-render', 'part': 'rules', 'ok': True, 'reason': ''},
-           {'id': 'model', 'part': None, 'ok': True, 'reason': ''}]
-    selfcheck.from_php = lambda: [dict(r) for r in php]
-    left_over = set()
-    selfcheck.residue = lambda part: part in left_over
-    state = {'states': 'pfctl -ss -vv: 3 states not read', 'files': 'not there: /usr/local/sbin/configctl'}
-
-    def stops():
-        raise ValueError('a stand-in that stops')
-    selfcheck.CHECKS[:] = [('ids-states', 'ids', lambda: state['states']), ('files', None, lambda: state['files']),
-                           ('unbound-handler', 'categories', stops)]
-    rec = selfcheck.selfcheck('update', now=1000)
-    saved = safemode.record()
-    check(saved.get('after') == 'update' and saved.get('run') == 1000 and saved.get('opnsense') == '26.7.10'
-          and saved.get('plugin') == '1.0.5', 'selfcheck: the record says when, after what, on which versions')
-    check(sorted(saved.get('off', {})) == ['categories', 'ids'], 'selfcheck: the parts with a failed check off: %r'
-          % (sorted(saved.get('off', {})),))
-    stopped = [c for c in saved['checks'] if c['id'] == 'unbound-handler'][0]
-    check(not stopped['ok'] and 'a stand-in that stops' in stopped['reason'], 'selfcheck: a check that stops is failed, its error the reason')
-    check(len(saved['checks']) == 6, 'selfcheck: selfcheck.php\'s checks and its own in the record')
-    check(calls == [('ids', True), ('categories', True)], 'selfcheck: each part switched off now, once: %r' % (calls,))
-    check(rec['entered'] == ['ids', 'categories'] and rec['left'] == [], 'selfcheck: its answer names what it switched off')
-    errors = [m for p, m in lines if p == selfcheck.syslog.LOG_ERR]
-    check(len(errors) == 2 and all('switched off' in m for m in errors)
-          and any(m.startswith('what the IPS drops switched off: ids-states failed: ') for m in errors),
-          'selfcheck: an error line for each failed check of a part, for the problem reporter: %r' % (errors,))
-    check([m for p, m in lines if p == selfcheck.syslog.LOG_WARNING] == ['files failed: not there: /usr/local/sbin/configctl'],
-          'selfcheck: a failed check of no part a warning, not an error')
-    # the next run, still failing: nothing switched again, since kept, the errors logged again
-    calls.clear()
-    lines.clear()
-    selfcheck.selfcheck('boot', now=2000)
-    check(calls == [] and safemode.off('ids')['since'] == 1000, 'selfcheck: still failing - nothing switched again, since kept')
-    check(len([m for p, m in lines if p == selfcheck.syslog.LOG_ERR]) == 2, 'selfcheck: still failing - its error lines again')
-    # still off, and something of it left (a filter reload or a rebuild that did not take): switched off again
-    calls.clear()
-    left_over.add('categories')
-    selfcheck.selfcheck('boot', now=2500)
-    check(calls == [('categories', True)], 'selfcheck: still off with something of it left - switched off again: %r' % (calls,))
-    check(safemode.off('categories')['since'] == 1000, 'selfcheck: switched off again - since kept')
-    left_over.clear()
-    # mended: back on, said
-    calls.clear()
-    lines.clear()
-    state.update(states='', files='')
-    selfcheck.CHECKS[:] = [('ids-states', 'ids', lambda: state['states']), ('files', None, lambda: state['files']),
-                           ('unbound-handler', 'categories', lambda: '')]
-    rec = selfcheck.selfcheck('install', now=3000)
-    check(safemode.record().get('off') == {} and rec['left'] == ['ids', 'categories'],
-          'selfcheck: every check passing - every part back on')
-    check(calls == [('ids', False), ('categories', False)], 'selfcheck: each part switched on now, once: %r' % (calls,))
-    check(not [m for p, m in lines if p == selfcheck.syslog.LOG_ERR]
-          and len([m for p, m in lines if 'switched on again' in m]) == 2, 'selfcheck: back on - no error, said once a part')
-    # the record is written before a part is switched: what the switch makes happen reads it
-    seen = []
-    selfcheck.switch = lambda part, now_off: seen.append(safemode.off(part) is not None)
-    selfcheck.CHECKS[:] = [('ids-states', 'ids', lambda: 'broken')]
-    selfcheck.selfcheck('manual', now=4000)
-    check(seen == [True], 'selfcheck: the record written before the switch, which reads it')
-    out = io.StringIO()
-    with redirect_stdout(out):
-        selfcheck.main(['--status'])
-    check(json.loads(out.getvalue()).get('run') == 4000, 'selfcheck --status: the last record, as it is')
-    selfcheck.switch = lambda part, now_off: calls.append((part, now_off))
-
-    # a failed check of a part that is on is run once more before its part goes off: one that fails for a
-    # moment switches nothing off; one that fails twice does; a part already off is not waited for
-    os.unlink(safemode.RECORD)
-    calls.clear()
-    lines.clear()
-    runs = []
-
-    def flaps():
-        runs.append(1)
-        return 'ifconfig could not be run' if len(runs) == 1 else ''
-    selfcheck.CHECKS[:] = [('ids-addresses', 'ids', flaps), ('files', None, lambda: 'not there: x')]
-    selfcheck.selfcheck('boot', now=5000)
-    check(len(runs) == 2 and safemode.record().get('off') == {} and calls == []
-          and not [m for p, m in lines if p == selfcheck.syslog.LOG_ERR],
-          'selfcheck: a check failing once, then passing - run twice, nothing off, no error: %r %r' % (runs, calls))
-    check(safemode.record()['checks'][-2]['ok'] is True, 'selfcheck: the second result is the one recorded')
-    runs.clear()
-    selfcheck.CHECKS[:] = [('ids-addresses', 'ids', lambda: runs.append(1) or 'ifconfig could not be run'),
-                           ('files', None, lambda: runs.append(2) or 'not there: x')]
-    selfcheck.selfcheck('boot', now=5100)
-    check(runs == [1, 2, 1] and 'ids' in safemode.record()['off'] and calls == [('ids', True)],
-          "selfcheck: failing twice - off; only the part's failed check run again, not one of no part: %r" % (runs,))
-    runs.clear()
-    calls.clear()
-    selfcheck.selfcheck('boot', now=5200)
-    check(runs == [1, 2] and calls == [], 'selfcheck: a part already off - its failing check not run again: %r' % (runs,))
-    php_runs = []
-    selfcheck.from_php = lambda: php_runs.append(1) or [dict(r, ok=r['id'] != 'rules-render', reason='x') for r in php]
-    selfcheck.CHECKS[:] = []
-    os.unlink(safemode.RECORD)
-    selfcheck.selfcheck('boot', now=5300)
-    check(len(php_runs) == 2 and list(safemode.record()['off']) == ['rules']
-          and [r['id'] for r in safemode.record()['checks']] == ['rules-api', 'rules-render', 'model'],
-          "selfcheck: selfcheck.php's check failing twice - selfcheck.php run again, its result taken once: %r" % (php_runs,))
-    selfcheck.from_php = lambda: [dict(r) for r in php]
-
-    # a part not in use: off all the same, a warning rather than an error, and the record says so
-    os.unlink(safemode.RECORD)
-    lines.clear()
-    uses['ids'] = False
-    selfcheck.CHECKS[:] = [('ids-states', 'ids', lambda: 'broken')]
-    selfcheck.selfcheck('update', now=6000)
-    check(safemode.off('ids') is not None and safemode.off('ids').get('in_use') is False,
-          'selfcheck: a part not in use - switched off all the same, its record saying not in use')
-    check(not [m for p, m in lines if p == selfcheck.syslog.LOG_ERR]
-          and any(p == selfcheck.syslog.LOG_WARNING and 'not in use' in m for p, m in lines),
-          'selfcheck: a part not in use - a warning, no error line for the problem reporter: %r' % (lines,))
-    # the hourly look: a part still off said as a notice, not an error again - but an error where it came
-    # into use since
-    lines.clear()
-    uses['ids'] = True
-    selfcheck.selfcheck('recheck', now=6100)
-    check(safemode.off('ids').get('in_use') is True and any(p == selfcheck.syslog.LOG_ERR for p, m in lines),
-          'selfcheck --after recheck: a part off and now in use - its error said now: %r' % (lines,))
-    lines.clear()
-    selfcheck.selfcheck('recheck', now=6200)
-    check(not [m for p, m in lines if p == selfcheck.syslog.LOG_ERR]
-          and any(p == selfcheck.syslog.LOG_NOTICE and m.startswith('what the IPS drops still off: ids-states failed') for p, m in lines),
-          'selfcheck --after recheck: still off - a notice, not an error every hour: %r' % (lines,))
-    lines.clear()
-    selfcheck.selfcheck('boot', now=6300)
-    check(len([m for p, m in lines if p == selfcheck.syslog.LOG_ERR]) == 1, 'selfcheck: still off at a boot - its error line, as before')
-    os.unlink(safemode.RECORD)
-
-
-def test_main(tmp):
-    # main(): the hourly look only where a part is off and nothing is going on; the shared lock; what an
-    # update waits for
-    kept = {name: getattr(selfcheck, name) for name in ('selfcheck', 'quiet', 'STATE_DIR', 'LOCK', 'SHARED_LOCK', 'take')}
-    ran, taken = [], []
-    try:
-        selfcheck.selfcheck = lambda after: ran.append(after) or {'after': after}
-        selfcheck.STATE_DIR = os.path.join(tmp, 'state')
-        selfcheck.LOCK = os.path.join(tmp, 'state', 'selfcheck.lock')
-        selfcheck.SHARED_LOCK = os.path.join(tmp, 'plugins-selfcheck.lock')
-        selfcheck.take = lambda lock, wait: taken.append(lock.name) or True
-
-        def main(*argv):
-            out = io.StringIO()
-            with redirect_stdout(out):
-                rc = selfcheck.main(list(argv))
-            return rc, json.loads(out.getvalue())
-        if os.path.exists(safemode.RECORD):
-            os.unlink(safemode.RECORD)
-        selfcheck.quiet = lambda after=None: True
-        rc, answer = main('--after', 'recheck')
-        check(rc == 0 and answer == {'message': 'nothing switched off'} and ran == [],
-              'main --after recheck: nothing off - nothing run: %r' % (answer,))
-        put_record({'ids': {'since': 1, 'checks': ['ids-states']}})
-        selfcheck.quiet = lambda after=None: False
-        rc, answer = main('--after', 'recheck')
-        check(rc == 0 and ran == [] and 'the next hour looks' in answer.get('message', ''),
-              'main --after recheck: a part off, an update going on - not run: %r' % (answer,))
-        selfcheck.quiet = lambda after=None: True
-        rc, answer = main('--after', 'recheck')
-        check(ran == ['recheck'] and taken == [selfcheck.SHARED_LOCK, selfcheck.LOCK],
-              'main --after recheck: a part off - run, the shared lock taken first: %r %r' % (ran, taken))
-        ran.clear()
-        taken.clear()
-        main()
-        check(ran == ['manual'] and taken == [selfcheck.LOCK], 'main: a run by hand - not queued behind the shared lock: %r' % (taken,))
-        os.unlink(safemode.RECORD)
-    finally:
-        for name, value in kept.items():
-            setattr(selfcheck, name, value)
-    # after an update of OPNsense the firmware run is not waited for, only pkg and the boot
-    held, pkg = set(), [False]
-    kept = (categories.held, selfcheck.pkg_running)
-    try:
-        categories.held = lambda path: path in held
-        selfcheck.pkg_running = lambda: pkg[0]
-        held.add(selfcheck.FIRMWARE_LOCK)
-        check(selfcheck.quiet('update') and not selfcheck.quiet('install') and not selfcheck.quiet(),
-              'quiet: the firmware lock held - not waited for after an update, waited for otherwise')
-        pkg[0] = True
-        check(not selfcheck.quiet('update'), 'quiet: after an update, pkg still running - waited for')
-        pkg[0] = False
-        held.add(selfcheck.BOOT_LOCK)
-        check(not selfcheck.quiet('update'), 'quiet: after an update, the boot going on - waited for')
-    finally:
-        categories.held, selfcheck.pkg_running = kept
 
 
 def test_readers(tmp):
     config = os.path.join(tmp, 'config.xml')
     write(config, '<opnsense><OPNsense><BlockLists><general><enabled>1</enabled><ids>1</ids></general></BlockLists>'
                   '<IDS><general><enabled>1</enabled><mode>netmap</mode></general></IDS></OPNsense></opnsense>')
-    if os.path.exists(safemode.RECORD):
-        os.unlink(safemode.RECORD)
+    drop_record()
     conf = ids_list.settings(config)
     check(conf['on'] and conf['problem'] is None, 'ids_list: on, in IPS mode, no safe mode - on')
     put_record({'ids': {'since': 1, 'checks': ['ids-addresses']}}, mtime=1000)
     conf = ids_list.settings(config)
     check(not conf['on'] and conf['problem'] == categories.SAFE_MODE, 'ids_list: switched off by the self-check - off, and why')
+    kept, ids_list.CONFIG, ids_list.STATE = (ids_list.CONFIG, ids_list.STATE), config, os.path.join(tmp, 'ids-none.json')
+    page = ids_list.page()
+    ids_list.CONFIG, ids_list.STATE = kept
+    check((page['on'], page['wanted'], page['problem']) == (False, True, categories.SAFE_MODE),
+          'ids_list page: switched off by the self-check - the setting still on, and why')
     put_record({'rules': {'since': 1, 'checks': ['rules-render']}}, mtime=1000)
     check(ids_list.settings(config)['on'], 'ids_list: another part off - on')
+    # and with "Cut open connections" on: no connection cut for an address nothing blocks
+    cutting = os.path.join(tmp, 'config-cut.xml')
+    with open(config, encoding='utf-8') as fh:
+        write(cutting, fh.read().replace('<ids>1</ids>', '<ids>1</ids><cut>1</cut>'))
+    check(ids_list.settings(cutting)['on'] and not ids_list.settings(cutting)['cut'],
+          'ids_list: the block rules off - addresses entered, no connection cut')
+    write(safemode.RECORD, json.dumps({'run': 1, 'off': {}, 'due': {'rules': {'since': 1}}}))
+    check(not ids_list.settings(cutting)['cut'], 'ids_list: the block rules on again, the filter still to be reloaded - no cut')
+    drop_record()
+    check(ids_list.settings(cutting)['cut'], 'ids_list: the block rules on - the connections cut')
 
     # the minute's watcher reads the record again when it changes, not only config.xml
     class Guard:
@@ -568,8 +421,7 @@ def test_readers(tmp):
             pass
     ids_list.CONFIG = config
     ids_list.STATE = os.path.join(tmp, 'ids-state.json')
-    if os.path.exists(safemode.RECORD):
-        os.unlink(safemode.RECORD)
+    drop_record()
     w = ids_list.Watch(guard=Guard())
     w.reload(time.time())
     check(w.conf['on'], 'ids_list watcher: on')
@@ -592,15 +444,24 @@ def test_readers(tmp):
     categories.LOCK = os.path.join(tmp, 'categories-lock')
     categories.ACTIVE = os.path.join(tmp, 'categories-active.json')
     page = categories.page({}, entries={}, status={'message': [categories.T('unchanged at %s', 'now')]})
-    check(page['message'] == [categories.SAFE_MODE], 'categories page: switched off - its line says so')
+    check(page['message'] == [categories.SAFE_MODE] and page['held_off'] is True,
+          'categories page: switched off - its line says so, and nothing is said to be in Unbound')
+    games = {'games': {'archive': 'games', 'names': 34000, 'name': 'Games', 'description': '', 'use': 'block', 'approximate': False,
+                       'refused': '', 'source': 'shipped'}}
+    last = {'applied': ['games'], 'archives': {'games': {'names': 34000, 'fetched': 1}}}
+    row = categories.page({'categories': ['games']}, entries=games, status=last)['rows'][0]
+    check(row['chosen'] and row['applied'] is False, 'categories page: switched off - a category the last run applied, not applied now')
     os.unlink(safemode.RECORD)
     page = categories.page({}, entries={}, status={'message': [categories.T('unchanged at %s', 'now')]})
-    check(page['message'] == [categories.T('unchanged at %s', 'now')], 'categories page: on - its last run\'s line')
+    check(page['message'] == [categories.T('unchanged at %s', 'now')] and page['held_off'] is False,
+          'categories page: on - its last run\'s line')
+    row = categories.page({'categories': ['games']}, entries=games, status=last)['rows'][0]
+    check(row['chosen'] and row['applied'] is True, 'categories page: on - the same category, applied')
 
 
 def test_handler(tmp):
     """The Unbound handler: nothing given while switched off; loaded where OPNsense's base is gone."""
-    folder = package(tmp, 'pkg-handler')
+    folder = package(tmp, 'pkg-handler', record=safemode.RECORD)
     forget_package()
     sys.path.insert(0, folder)
     try:
@@ -615,8 +476,7 @@ def test_handler(tmp):
     ut1.SAFEMODE = safemode.RECORD
     ut1.log = lambda priority, message: None
     write(ut1.ACTIVE, json.dumps({'categories': {'news': 'news'}, 'exceptions': []}))
-    if os.path.exists(safemode.RECORD):
-        os.unlink(safemode.RECORD)
+    drop_record()
     h = ut1.UT1BlocklistHandler()
     check(len(h.get_policies()) == 1 and len(list(h.blocklists_iter())) == 2, 'handler: on - its policy and names')
     put_record({'categories': {'since': 1, 'checks': ['unbound-handler']}})
@@ -677,6 +537,22 @@ def test_unbound_probe(tmp):
           'selfcheck_unbound: OPNsense\'s base class gone - failed: %r' % (why,))
     why = probe(os.path.join(tmp, 'nowhere'))
     check('not loaded' in why, 'selfcheck_unbound: no OPNsense package - failed: %r' % (why,))
+    # short of something: said so, wherever it was met
+    for where, given in (('the package loaded', dict(policy_key="\n                raise MemoryError('x')")),
+                         ('the package loading', dict(base=True, unpack='domain, policy, cnf'))):
+        folder = package(tmp, 'pkg-short', **given)
+        if where == 'the package loading':
+            write(os.path.join(folder, 'blocklists', '__init__.py'), 'raise MemoryError("x")\n')
+        out = io.StringIO()
+        before = list(sys.path)
+        forget_package()
+        with redirect_stdout(out):
+            selfcheck_unbound.main([folder])
+        sys.path[:] = before
+        forget_package()
+        answer = json.loads(out.getvalue())
+        check(answer.get('short') == 'MemoryError: x' and answer['reason'], 'selfcheck_unbound: no memory, %s: %r' % (where, answer))
+    os.environ.pop('OS_BLOCKLISTS_SELFCHECK_PROBE', None)
     # the safe mode is not read by the probe: it looks at what the handler would give, though switched off
     # the handler is no handler OPNsense takes
     put_record({'categories': {'since': 1, 'checks': ['unbound-handler']}})
@@ -692,6 +568,8 @@ def test_unbound_probe(tmp):
         check(json.loads(r.stdout or '{}') == {'reason': ''}, 'selfcheck_unbound.py run: {"reason": ""}: %r %r' % (r.stdout, r.stderr[-300:]))
 
 
+# ------------------------------------------------------------------------------------- the plugin's checks
+
 def test_checks(tmp):
     # ids-model
     selfcheck.IDS_MODEL = os.path.join(tmp, 'IDS.xml')
@@ -701,6 +579,9 @@ def test_checks(tmp):
     check('general/mode offers no divert' in selfcheck.ids_model(), 'ids-model: an IPS mode gone - failed')
     write(selfcheck.IDS_MODEL, IDS_XML.replace('//OPNsense/IDS', '//OPNsense/Suricata'))
     check('no longer at OPNsense/IDS' in selfcheck.ids_model(), 'ids-model: its settings elsewhere - failed')
+    parse, selfcheck.ET.parse = selfcheck.ET.parse, short
+    check(looked(selfcheck.ids_model)[0] == 'no answer', 'ids-model: no memory to read it - no answer')
+    selfcheck.ET.parse = parse
     os.unlink(selfcheck.IDS_MODEL)
     check('not read' in selfcheck.ids_model(), 'ids-model: no model - failed')
     # ids-eve
@@ -722,87 +603,105 @@ def test_checks(tmp):
           'ids-eve-format: an alert\'s source under another name - failed: %r' % (selfcheck.ids_eve_format(),))
     write(ids_list.EVE, alert('198.51.100.7')[:60])
     check(selfcheck.ids_eve_format() == '', 'ids-eve-format: a last line not ended - not looked at')
+    selfcheck.open = short
+    try:
+        check([looked(c)[0] for c in (selfcheck.ids_eve, selfcheck.ids_eve_format)] == ['no answer'] * 2,
+              'ids-eve, ids-eve-format: no memory to read them - no answer')
+    finally:
+        del selfcheck.open
     # ids-addresses
-    ids_list.ifconfig_text = lambda: IFCONFIG
-    check(selfcheck.ids_addresses() == '', 'ids-addresses: FreeBSD\'s ifconfig - every address understood')
-    ids_list.ifconfig_text = lambda: IFCONFIG.replace('inet 192.0.2.1 netmask 0xffffff80', 'inet 192.0.2.1/25')
+    real_run, asked = core.run, []
+
+    def ifconfig(text, status=0):
+        core.run = lambda argv, timeout=60, **kw: asked.append(argv) or Done(text, status)
+    ifconfig(IFCONFIG)
+    check(selfcheck.ids_addresses() == '' and asked == [[ids_list.IFCONFIG, '-a']],
+          'ids-addresses: FreeBSD\'s ifconfig - every address understood')
+    ifconfig(IFCONFIG.replace('inet 192.0.2.1 netmask 0xffffff80', 'inet 192.0.2.1/25'))
     why = selfcheck.ids_addresses()
     check(why == '1 of the 8 address lines of ifconfig not understood' and '192.0.2.1' not in why,
           'ids-addresses: an address written another way - failed, no address in the reason: %r' % (why,))
-    ids_list.ifconfig_text = lambda: None
-    check(selfcheck.ids_addresses() == 'ifconfig could not be run', 'ids-addresses: no ifconfig - failed')
-    ids_list.ifconfig_text = lambda: 'lo0: flags=8049<UP> mtu 16384\n'
+    ifconfig('', 1)
+    check(selfcheck.ids_addresses().startswith('ifconfig could not be run'), 'ids-addresses: an ifconfig that stops - failed')
+    ifconfig('lo0: flags=8049<UP> mtu 16384\n')
     check(selfcheck.ids_addresses() == "no address in ifconfig's answer", 'ids-addresses: no address at all - failed')
-    # ids-states
-    selfcheck.pf_states_text = lambda limit=None: STATES
+    for what, core.run in SILENT:
+        check(looked(selfcheck.ids_addresses)[0] == 'no answer', 'ids-addresses: ifconfig %s - no answer' % what)
+    core.run = real_run
+    # ids-states: read through the kit's pf_states_text(), whole states only
+    real_states = core.pf_states_text
+    core.pf_states_text = lambda limit=None: STATES
     check(selfcheck.ids_states() == '', 'ids-states: pfctl -ss -vv - every state read with its id and ends')
-    selfcheck.pf_states_text = lambda limit=None: STATES.replace('   id: ', '   state-id: ')
+    core.pf_states_text = lambda limit=None: STATES.replace('   id: ', '   state-id: ')
     check('3 of 3 states' in selfcheck.ids_states(), 'ids-states: the id written otherwise - failed: %r' % (selfcheck.ids_states(),))
-    selfcheck.pf_states_text = lambda limit=None: re.sub(r'(\d):(\d+)', r'\1.\2', STATES)
+    core.pf_states_text = lambda limit=None: re.sub(r'(\d):(\d+)', r'\1.\2', STATES)
     check('no address and port read' in selfcheck.ids_states(), 'ids-states: the ends written otherwise - failed')
-    selfcheck.pf_states_text = lambda limit=None: ''
+    core.pf_states_text = lambda limit=None: ''
     check(selfcheck.ids_states() == '', 'ids-states: no state - nothing to look at')
     # cut by the limit: whole states only, wherever the limit falls in one - after its first line, its "[...]"
     # line, its age or its id (a busy firewall: 5,000 states of 4 lines, read 20,000 lines at the most)
     many = ''.join(STATE_VV % (i % 250, i % 200, i) for i in range(5000))
     total = many.count('\n')
     for limit in range(1, 41):
-        text = selfcheck.whole_states(io.StringIO(many), limit)
-        selfcheck.pf_states_text = lambda limit=None, text=text: text
-        check(selfcheck.ids_states() == '' and text.endswith('\n') and selfcheck.head(text) and text.count('\n') % 4 == 0,
+        text = core.whole_states(io.StringIO(many), limit)
+        core.pf_states_text = lambda limit=None, text=text: text
+        check(selfcheck.ids_states() == '' and text.endswith('\n') and core.head(text) and text.count('\n') % 4 == 0,
               'ids-states: cut after %d lines - whole states only, none taken for unread: %r' % (limit, selfcheck.ids_states()))
     for limit in (19997, 19998, 19999, 20000, total + 5):
-        text = selfcheck.whole_states(io.StringIO(many), limit)
-        selfcheck.pf_states_text = lambda limit=None, text=text: text
+        text = core.whole_states(io.StringIO(many), limit)
+        core.pf_states_text = lambda limit=None, text=text: text
         check(selfcheck.ids_states() == '', 'ids-states: 5,000 states, cut at %d lines - passes: %r' % (limit, selfcheck.ids_states()))
-    text = selfcheck.whole_states(io.StringIO(many), 19998)
-    check(text.count('\n') == total, 'ids-states: cut at 19,998 lines - read on to the end of the state, every line kept')
-    text = selfcheck.whole_states(io.StringIO(STATE_VV % (1, 1, 1) + '   origif: igb1\n' * 100), 3)
+    check(core.whole_states(io.StringIO(many), 19998).count('\n') == total,
+          'ids-states: cut at 19,998 lines - read on to the end of the state, every line kept')
+    text = core.whole_states(io.StringIO(STATE_VV % (1, 1, 1) + '   origif: igb1\n' * 100), 3)
     check(text == '', 'ids-states: no next state within STATE_SLACK lines - the last state left out whole: %r' % (text[:80],))
-    text = selfcheck.whole_states(io.StringIO(many.replace('   id: ', '   state-id: ')), 30)
-    selfcheck.pf_states_text = lambda limit=None, text=text: text
+    text = core.whole_states(io.StringIO(many.replace('   id: ', '   state-id: ')), 30)
+    core.pf_states_text = lambda limit=None, text=text: text
     check(selfcheck.ids_states().startswith('8 of 8 states'),
           'ids-states: cut, and the id written otherwise - still failed: %r' % (selfcheck.ids_states(),))
-    selfcheck.pf_states_text = lambda limit=None: None
+    core.pf_states_text = lambda limit=None: None
     check(selfcheck.ids_states() == 'pfctl could not be run', 'ids-states: no pfctl - failed')
+    core.pf_states_text = real_states
 
-    # selfcheck.php's answer
-    answer = {'checks': [{'id': 'rules-api', 'part': 'rules', 'ok': True, 'reason': ''},
-                         {'id': 'rules-render', 'part': 'rules', 'ok': False, 'reason': 'blocklists_x in: written without quick'}]}
-    real_run = selfcheck.run
-    selfcheck.run = lambda argv, timeout=60, **kw: Done(json.dumps(answer))
-    got = {r['id']: r for r in selfcheck.from_php()}
-    check(got['rules-api']['ok'] and not got['rules-render']['ok'] and got['rules-render']['reason'].endswith('without quick'),
-          'from_php: selfcheck.php\'s checks taken as it gives them')
-    check(not got['model']['ok'] and got['model']['part'] is None, 'from_php: a check missing from its answer - failed')
-    selfcheck.run = lambda argv, timeout=60, **kw: Done('PHP Fatal error: something')
-    got = selfcheck.from_php()
-    check(len(got) == 3 and all(not r['ok'] and 'gave no answer' in r['reason'] for r in got)
-          and [r['part'] for r in got] == ['rules', 'rules', None], 'from_php: no answer - its three checks failed')
+    real_run = core.run
     # unbound-handler
-    selfcheck.run = lambda argv, timeout=60, **kw: Done('{"reason": "OPNsense\'s merge stopped on the handler: KeyError"}')
-    check(selfcheck.unbound_handler().startswith("OPNsense's merge stopped"), 'unbound-handler: the probe\'s reason')
-    selfcheck.run = lambda argv, timeout=60, **kw: Done('{"reason": ""}')
-    check(selfcheck.unbound_handler() == '', 'unbound-handler: the probe passing')
-    selfcheck.run = lambda argv, timeout=60, **kw: Done('Traceback')
-    check('gave no answer' in selfcheck.unbound_handler(), 'unbound-handler: no answer - failed')
-    # services: what runs is looked for among the check's own ancestors too - configd is one of a run by
-    # configctl, cron of the hourly look, and FreeBSD's pgrep leaves them out unless given -a
     asked = []
+    core.run = lambda argv, timeout=60, **kw: asked.append(argv) or Done('{"reason": "OPNsense\'s merge stopped on the handler: KeyError"}')
+    check(selfcheck.unbound_handler().startswith("OPNsense's merge stopped"), 'unbound-handler: the probe\'s reason')
+    check(asked[-1][:3] == [core.PYTHON, '-I', selfcheck.PROBE_UNBOUND] and asked[-1][3] == selfcheck.UNBOUND,
+          'unbound-handler: selfcheck_unbound.py run isolated, over OPNsense\'s package: %r' % (asked[-1],))
+    core.run = lambda argv, timeout=60, **kw: Done('{"reason": ""}')
+    check(selfcheck.unbound_handler() == '', 'unbound-handler: the probe passing')
+    core.run = lambda argv, timeout=60, **kw: Done('Traceback')
+    check('gave no answer' in selfcheck.unbound_handler(), 'unbound-handler: no answer - failed')
+    core.run = lambda argv, timeout=60, **kw: Done('{"reason": "stopped: x", "short": "MemoryError: x"}')
+    check(looked(selfcheck.unbound_handler) == ('no answer', 'MemoryError: x'), 'unbound-handler: the probe short of memory - no answer')
+    for what, core.run in SILENT:
+        check(looked(selfcheck.unbound_handler)[0] == 'no answer', 'unbound-handler: the probe %s - no answer' % what)
 
-    def ancestors_only(argv, timeout=60, **kw):
-        asked.append(argv)
-        if argv[0] == selfcheck.PGREP:
-            return Done('', 0 if '-a' in argv else 1)
-        return Done('Status: Enabled for 0 days 00:10:00\n')
-    selfcheck.run = ancestors_only
-    check(selfcheck.services() == '', 'services: configd and cron found though they are the check\'s own ancestors: %r'
-          % (selfcheck.services(),))
-    check(all('-a' in argv for argv in asked if argv[0] == selfcheck.PGREP) and len(asked) >= 3,
-          'services: every pgrep counts the check\'s ancestors (-a)')
-    selfcheck.run = lambda argv, timeout=60, **kw: Done('', 1) if argv[0] == selfcheck.PGREP else Done('Status: Enabled\n')
-    check(selfcheck.services().startswith('configd is not running; cron is not running'), 'services: neither running - both said: %r'
-          % (selfcheck.services(),))
+    # feature-services: Unbound where web categories are applied, Suricata where the IPS drops are blocked
+    config = os.path.join(tmp, 'services.xml')
+    write(config, '<opnsense><OPNsense><BlockLists><general><enabled>1</enabled><ids>1</ids></general></BlockLists>'
+                  '<IDS><general><enabled>1</enabled><mode>netmap</mode></general></IDS></OPNsense></opnsense>')
+    ids_list.CONFIG = config
+    categories.ACTIVE = os.path.join(tmp, 'services-active.json')
+    write(categories.ACTIVE, json.dumps({'categories': {'news': 'news'}}))
+    drop_record()
+    running = set()
+    core.run = lambda argv, timeout=60, **kw: Done('', 0 if argv[0] == core.PGREP and set(argv[3:]) & running else 1)
+    check(selfcheck.feature_services() == 'Unbound is not running, and web categories are applied; '
+          'Suricata is not running, and what the IPS drops is blocked',
+          'feature-services: neither running, both used - both said: %r' % (selfcheck.feature_services(),))
+    running.update(('unbound', 'suricata'))
+    check(selfcheck.feature_services() == '', 'feature-services: both running - nothing said')
+    running.clear()
+    put_record({'categories': {'since': 1, 'checks': ['unbound-handler']}, 'ids': {'since': 1, 'checks': ['ids-states']}})
+    check(selfcheck.feature_services() == '', 'feature-services: both parts switched off - neither looked for')
+    os.unlink(safemode.RECORD)
+    os.unlink(categories.ACTIVE)
+    write(config, '<opnsense><OPNsense><BlockLists><general><enabled>1</enabled><ids>0</ids></general></BlockLists>'
+                  '</OPNsense></opnsense>')
+    check(selfcheck.feature_services() == '', 'feature-services: no category applied, the IPS drops off - neither looked for')
 
     # tables: a pf table for each alias of the plugin's switched on
     config = os.path.join(tmp, 'tables.xml')
@@ -811,14 +710,47 @@ def test_checks(tmp):
                   '<alias><name>blocklists_spamhaus_drop</name><enabled>0</enabled></alias>'
                   '<alias><name>blocklists_mine</name><enabled>1</enabled></alias></aliases></Alias></Firewall></OPNsense></opnsense>')
     ids_list.CONFIG = config
-    selfcheck.run = lambda argv, timeout=60, **kw: Done('blocklists_feodo\nbogons\n')
+    core.run = lambda argv, timeout=60, **kw: Done('blocklists_feodo\nbogons\n')
     check(selfcheck.tables() == '', 'tables: the plugin\'s alias switched on has its table; one off and one of the owner\'s not looked for')
-    selfcheck.run = lambda argv, timeout=60, **kw: Done('bogons\n')
+    core.run = lambda argv, timeout=60, **kw: Done('bogons\n')
     check(selfcheck.tables() == 'no pf table for blocklists_feodo', 'tables: its table gone - a note')
+    for what, core.run in SILENT:
+        check(looked(selfcheck.tables)[0] == 'no answer', 'tables: pfctl %s - no answer' % what)
+    with open(config, encoding='utf-8') as fh:
+        whole = fh.read()
+    write(config, whole[:60])
+    check(looked(selfcheck.tables)[0] == 'no answer', 'tables: a configuration cut short - no answer')
+    write(config, whole)
+    core.run = lambda argv, timeout=60, **kw: Done('bogons\n')
     put_record({'rules': {'since': 1, 'checks': ['rules-render']}})
     check(selfcheck.tables() == '', 'tables: the rules switched off - not looked for')
     os.unlink(safemode.RECORD)
-    selfcheck.run = real_run
+    core.run = real_run
+
+    # unbound-data: the categories' policy in Unbound's blocklist where they are applied
+    dnsbl_config = categories.dnsbl_config
+    write(categories.ACTIVE, json.dumps({'categories': {'news': 'news'}}))
+    categories.dnsbl_config = lambda path=None: {'general': {}, categories.POLICY: {'id': categories.POLICY}}
+    check(selfcheck.unbound_data() == '', 'unbound-data: applied, the policy in Unbound\'s blocklist - passes')
+    categories.dnsbl_config = lambda path=None: {'general': {}}
+    check(selfcheck.unbound_data() == "Unbound's blocklist holds no policy of the web categories", 'unbound-data: no policy - a note')
+    categories.dnsbl_config = lambda path=None: None
+    check(selfcheck.unbound_data() == "Unbound's blocklist not read", 'unbound-data: not read - a note')
+    put_record({'categories': {'since': 1, 'checks': ['unbound-handler']}})
+    check(selfcheck.unbound_data() == '', 'unbound-data: the categories switched off - not looked for')
+    os.unlink(safemode.RECORD)
+    os.unlink(categories.ACTIVE)
+    check(selfcheck.unbound_data() == '', 'unbound-data: no category applied - not looked for')
+    categories.dnsbl_config = dnsbl_config
+
+    # files: OPNsense's programs and scripts, and feeds.json read as JSON
+    files = selfcheck.FILES
+    selfcheck.FILES = (os.path.join(tmp, 'IDS.xml.none'), config)
+    check(selfcheck.files().startswith('not there: ') and 'IDS.xml.none' in selfcheck.files() and config not in selfcheck.files(),
+          'files: one not there named')
+    selfcheck.FILES = files
+    check(core.CONFIGCTL in files and core.PFCTL in files and core.PHP in files and core.PYTHON in files,
+          'files: configctl, pfctl, PHP and Python among them')
 
     # residue: what is left of a part that is off
     selfcheck.RULES = os.path.join(tmp, 'rules.debug')
@@ -831,7 +763,7 @@ def test_checks(tmp):
     check(selfcheck.residue('rules'), "residue: a rule of the plugin's still in what pf was given")
     os.unlink(selfcheck.RULES)
     check(not selfcheck.residue('rules'), 'residue: no rules.debug - nothing to tell')
-    table_now, dnsbl_config = ids_list.table_now, categories.dnsbl_config
+    table_now = ids_list.table_now
     ids_list.table_now = lambda: {'198.51.100.7'}
     check(selfcheck.residue('ids'), 'residue: an address left in blocklists_ids')
     ids_list.table_now = lambda: set()
@@ -842,65 +774,628 @@ def test_checks(tmp):
     check(not selfcheck.residue('categories'), "residue: Unbound's blocklist not read - nothing to tell")
     ids_list.table_now, categories.dnsbl_config = table_now, dnsbl_config
 
-    # files
-    selfcheck.FILES = (os.path.join(tmp, 'IDS.xml.none'), config)
-    check(selfcheck.files().startswith('not there: ') and 'IDS.xml.none' in selfcheck.files() and config not in selfcheck.files(),
-          'files: one not there named')
-    check({cid: part for cid, part, _f in selfcheck_checks()} == {
+    check({cid: part for cid, part, _f, _e in core.CHECKS} == {
         'ids-model': 'ids', 'ids-eve': 'ids', 'ids-eve-format': 'ids', 'ids-addresses': 'ids', 'ids-states': 'ids',
-        'unbound-handler': 'categories', 'files': None, 'services': None, 'tables': None, 'unbound-data': None},
-        'the checks and the part each switches off: %r' % ({cid: part for cid, part, _f in selfcheck_checks()},))
+        'unbound-handler': 'categories', 'files': None, 'feature-services': None, 'tables': None, 'unbound-data': None},
+        'the plugin\'s checks and the part each switches off: %r' % ({cid: part for cid, part, _f, _e in core.CHECKS},))
+    check(not any(error for _cid, _part, _f, error in core.CHECKS), 'no check of the plugin\'s is an error line of no part')
 
 
-def selfcheck_checks():
-    """The checks selfcheck.py has, as it is shipped (test_selfcheck() replaced them in the module)."""
-    spec = importlib.util.spec_from_file_location('selfcheck_shipped', os.path.join(SCRIPTS, 'selfcheck.py'))
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module.CHECKS
+def test_parts(tmp):
+    """in_use() and switch()."""
+    config = os.path.join(tmp, 'uses.xml')
+    ids_list.CONFIG = config
+    categories.ACTIVE = os.path.join(tmp, 'uses-active.json')
+    drop_record()
+    write(config, '<opnsense><OPNsense><BlockLists><general><enabled>1</enabled><ids>1</ids></general></BlockLists>'
+                  '<IDS><general><enabled>1</enabled><mode>netmap</mode></general></IDS></OPNsense></opnsense>')
+    check(selfcheck.in_use() == {'rules': True, 'ids': True, 'categories': False},
+          'in_use: on, the IPS drops blocked, no category applied: %r' % (selfcheck.in_use(),))
+    write(config, '<opnsense><OPNsense><BlockLists><general><enabled>0</enabled><ids>0</ids></general></BlockLists>'
+                  '</OPNsense></opnsense>')
+    write(categories.ACTIVE, json.dumps({'users': {'u1': ['news']}}))
+    check(selfcheck.in_use() == {'rules': False, 'ids': False, 'categories': True},
+          'in_use: off, the IPS drops not blocked, a policy by user applied: %r' % (selfcheck.in_use(),))
+    os.unlink(categories.ACTIVE)
+    write(config, '<opnsense><OPNsense><BlockLists><general><enabled>1</enabled><ids>1</ids></general></BlockLists>'
+                  '<IDS><general><enabled>1</enabled><mode>netmap</mode></general></IDS></OPNsense></opnsense>')
+    put_record({'ids': {'since': 1, 'checks': ['ids-states']}})
+    check(selfcheck.in_use()['ids'] is True, 'in_use: the IPS drops switched off - in use all the same, whatever the safe mode')
+    os.unlink(safemode.RECORD)
+    os.unlink(config)
+    check('rules' not in selfcheck.in_use(), 'in_use: config.xml not read - not told, so the kit takes it in use')
 
+    ran, held, reloaded, said = [], [None], [], ['OK']
+    real_run, real_table, real_reload, real_written = core.run, ids_list.table_now, categories.reload_unbound, categories.written
+    real_wait, core.TRY_AGAIN = core.TRY_AGAIN, 0
+    rebuilt, holds = [(True, None)], [True]
+    core.run = lambda argv, timeout=60, **kw: ran.append(argv) or Done(said[0])
+    ids_list.table_now = lambda: held[0]
+    categories.written = lambda stamp, since=None: holds[0]
+    categories.reload_unbound = lambda *a, **kw: reloaded.append(a) or rebuilt[0]
+    try:
+        selfcheck.switch('rules', True)
+        selfcheck.switch('rules', False)
+        check(ran == [[core.CONFIGCTL, '-w', str(core.CONFIGD_WAIT), 'filter', 'reload']] * 2,
+              'switch: the rules, off and on - the filter reloaded: %r' % (ran,))
+        said[0] = 'Error (1)'
+        check('Error (1)' in not_done('rules', False), 'switch: a filter reload that failed - an error, the switch due')
+        said[0] = 'OK'
+        ran.clear()
+        flush = [core.PFCTL, '-t', 'blocklists_ids', '-T', 'flush']
+        for held[0] in (None, set()):
+            selfcheck.switch('ids', True)
+        held[0] = {'192.0.2.9'}
+        selfcheck.switch('ids', False)
+        check(ran == [], 'switch: the IPS drops off, no table or an empty one, and on - nothing to do now')
+        selfcheck.switch('ids', True)
+        check(ran == [flush], 'switch: the IPS drops off - blocklists_ids emptied: %r' % (ran,))
+        ran.clear()
+        core.run = lambda argv, timeout=60, **kw: ran.append(argv) or subprocess.CompletedProcess(argv, 1, '', 'pfctl: Device busy')
+        check('Device busy' in not_done('ids', True) and ran == [flush] * core.TRIES,
+              'switch: a table pf would not empty - tried again, then an error, the switch due')
+        core.run = lambda argv, timeout=60, **kw: ran.append(argv) or Done(said[0])
+        ran.clear()
+        selfcheck.switch('categories', True)
+        check(reloaded == [(None,)], "switch: the web categories off - Unbound's blocklist rebuilt without the policy")
+        rebuilt[0] = (False, categories.T('configctl unbound dnsbl failed: %s', 'no answer'))
+        check(not_done('categories', True) == 'configctl unbound dnsbl failed: no answer',
+              'switch: a rebuild that was not done - an error, in English, the switch due')
+        selfcheck.switch('categories', False)
+        check(ran == [[core.PYTHON, os.path.join(selfcheck.HERE, 'categories.py'), '--installed']],
+              'switch: the web categories on - categories.py --installed: %r' % (ran,))
+        holds[0], said[0] = False, 'Block Lists: web categories: a run is going on; rebuilt by the next run'
+        check(not_done('categories', False) == said[0] and len(ran) == 2,
+              "switch: Unbound's blocklist without the categories after it - an error with what it said, the switch due")
+    finally:
+        core.run, ids_list.table_now, categories.reload_unbound = real_run, real_table, real_reload
+        categories.written, core.TRY_AGAIN = real_written, real_wait
+
+
+def test_kit_run(tmp):
+    """A run of the kit over the plugin's own checks: an IPS drops check failing switches the IPS drops off,
+    and only it, with the plugin's switch(); the IPS drops read the record the kit wrote as off; every check
+    passing switches it back on."""
+    names = ('_data', 'PLUGIN', 'probe', 'php_functions', 'services', 'log', 'RECHECK_DELAY', 'run', 'away', 'quiet')
+    kept = {name: getattr(core, name) for name in names}
+    checks = list(core.CHECKS)
+    table = ids_list.table_now
+    lines, flushed = [], []
+    try:
+        data = dict(core.data())
+        data['record'] = safemode.RECORD
+        data['state_dir'] = tmp
+        core._data = data
+        core.PLUGIN = selfcheck
+        answer = {'classes': [{'entry': e['entry'], 'ok': True} for e in data['opnsense'] if e['section'] == 'classes'],
+                  'firewall': {'rules': fixture(), 'error': None, 'stopped': None},
+                  'models': [{'class': name, 'ok': True} for name in data.get('models') or []]}
+        core.probe = lambda: answer
+        core.php_functions = lambda roots=None: {'is_ipaddrv4', 'is_ipaddrv6'}
+        core.services = lambda: ''
+        core.away, core.quiet = (lambda: ''), (lambda after=None: True)
+        core.log = lambda priority, message: lines.append((priority, message))
+        core.RECHECK_DELAY = 0
+        core.run = lambda argv, timeout=60, **kw: (flushed.append(1) if argv[-1] == 'flush' else None) or Done('')
+        ids_list.table_now = lambda: {'192.0.2.9'}
+        state = {'ids-states': '3 of 3 states of pfctl -ss -vv not read with their id'}
+        core.CHECKS[:] = [(cid, part, (lambda cid=cid: state.get(cid, '')), error) for cid, part, _f, error in checks]
+        drop_record()
+        rec = core.selfcheck('update', now=1000)
+        check(list(rec['off']) == ['ids'] and rec['entered'] == ['ids'] and flushed == [1],
+              'kit run: an IPS drops check failing - the IPS drops off, and only they, blocklists_ids emptied: %r'
+              % ([r for r in rec['checks'] if not r['ok'] and r['part']],))
+        check(not [r for r in rec['checks'] if r['id'] == 'rules-render' and not r['ok']],
+              'kit run: the dry run of the rules as 26.7 writes them - rules-render passes')
+        check(any(p == core.syslog.LOG_ERR and m.startswith('what the IPS drops switched off: ids-states failed: ')
+                  for p, m in lines), 'kit run: the error line names the part as the problem reporter reads it: %r' % (lines,))
+        config = os.path.join(tmp, 'kit.xml')
+        write(config, '<opnsense><OPNsense><BlockLists><general><enabled>1</enabled><ids>1</ids></general></BlockLists>'
+                      '<IDS><general><enabled>1</enabled><mode>netmap</mode></general></IDS></OPNsense></opnsense>')
+        check(ids_list.settings(config)['problem'] == categories.SAFE_MODE, 'kit run: ids_list.py reads the kit\'s record - off')
+        # no answer of the check that switched it off: it stays off, and nothing else goes
+        state['ids-states'] = None
+        core.CHECKS[:] = [(cid, part, short if cid == 'ids-states' else function, error)
+                          for cid, part, function, error in core.CHECKS]
+        rec = core.selfcheck('recheck', now=1500)
+        check(list(rec['off']) == ['ids'] and rec['entered'] == rec['left'] == [], 'kit run: no answer - the IPS drops stay off')
+        state.clear()
+        core.CHECKS[:] = [(cid, part, (lambda cid=cid: state.get(cid, '')), error) for cid, part, _f, error in checks]
+        rec = core.selfcheck('recheck', now=2000)
+        check(rec['off'] == {} and rec['left'] == ['ids'] and ids_list.settings(config)['on'],
+              'kit run: every check passing - the IPS drops back on, and ids_list.py on')
+        core.CHECKS[:] = [(cid, part, short if part else function, error) for cid, part, function, error in core.CHECKS]
+        flushed.clear()
+        rec = core.selfcheck('boot', now=3000)
+        check(rec['off'] == {} and rec['entered'] == [] and 'ids' in rec['unlooked'] and flushed == [],
+              'kit run: no answer of any check - every part stays on: %r' % (rec.get('unlooked'),))
+    finally:
+        for name, value in kept.items():
+            setattr(core, name, value)
+        core.CHECKS[:] = checks
+        ids_list.table_now = table
+        drop_record()
+
+
+# ---------------------------------------------------------------------------- the dry run's rules
+
+def test_judge_rules():
+    rules = fixture()
+    bad = [(r['conf'].get('descr'), core.judge(r)) for r in rules if core.judge(r)]
+    check(not bad and len(rules) == 11, "fixture: the dry run's own list (both families, 6 rules) and the hook's 5, "
+          'as core 26.7 writes them, pass the kit\'s judgement: %r' % (bad[:2],))
+    check(core.unplaced(rules) == [] and selfcheck.judge_rules(rules, {}) == [],
+          'fixture: no direction written commented out, and judge_rules() finds nothing wrong')
+    sample = [r for r in rules if r['conf']['descr'].startswith('Block Lists: blocklists_selfcheck ')]
+    check(len(sample) == 6 and all(' on igb1 ' in r['text'] for r in sample if r['conf']['descr'].endswith('from inside')),
+          'fixture: the dry run\'s own "from inside" rules written on the inside interface')
+    # a table dropped - a block of everything - an interface dropped, the action, quick, the direction
+    got = [p for r in text_of(rules, '{<blocklists_feodo>}', '{any}') for p in core.judge(r)]
+    feodo = {r['conf']['descr'] for r in rules if 'blocklists_feodo' in r['conf']['descr']}
+    check({d for d in feodo if any(p.startswith(d + ':') for p in got)} == feodo and len(feodo) == 3
+          and all('blocklists_feodo' in p for p in got), 'a table OPNsense dropped: each of the list\'s rules found: %r' % (got[:2],))
+    for what, old, new, count in (
+            ('another list\'s table', '<blocklists_feodo>', '<blocklists_spamhaus_drop>', 3),
+            ('its table on the other side', 'from {<blocklists_feodo>} to {any}', 'from {any} to {<blocklists_feodo>}', 1)):
+        named = {r['conf']['descr'] for r in text_of(rules, old, new) if core.judge(r)}
+        check(len(named) == count and named <= feodo, 'written with %s: each such rule found: %r' % (what, sorted(named)))
+    got = [p for r in text_of(rules, ' on igb1 ', ' ') for p in core.judge(r)]
+    check(len(got) == 3 and all('no interface' in p and p.endswith(('from inside: written on no interface, a rule of every '
+                                                                    'interface')) for p in got),
+          'an interface dropped: each "from inside" rule found, a rule of every interface: %r' % (got,))
+    got = [p for r in text_of(rules, 'block ', 'pass ') for p in core.judge(r)]
+    check(len(got) == 11 and all('not block' in p for p in got), 'written as a pass: every rule found')
+    got = [p for r in text_of(rules, ' quick', '') for p in core.judge(r)]
+    check(len(got) == 11 and all('quick' in p for p in got), 'quick dropped: every rule found')
+    got = [p for r in text_of(rules, 'block out ', 'block in ') for p in core.judge(r)]
+    check(len(got) == 4 and all('direction out' in p for p in got), 'an "out" rule written "in": each found')
+    # what judge_rules() adds: an "in" and an "out" line written, each with its description, and "from inside"
+    check(selfcheck.judge_rules(text_of(rules, ' # Block Lists: ', ' # '), {})
+          == ['OPNsense wrote none of the rules it was given, or wrote them otherwise'],
+          'the descriptions dropped from the lines - os-netreport reads the rules by them - found')
+    check(selfcheck.judge_rules([dict(r, text='') for r in rules], {})
+          == ['OPNsense wrote none of the rules it was given, or wrote them otherwise']
+          and core.unplaced([dict(r, text='') for r in rules]) != [], 'nothing written: found, by both')
+    commented = [dict(r, text=''.join('# ' + line + '\n' if not line.startswith('#') else line + '\n'
+                                      for line in r['text'].splitlines())) for r in rules]
+    check(selfcheck.judge_rules(commented, {}) != [] and len(core.unplaced(commented)) == 2,
+          'every rule written commented out: found, both directions blocking nothing')
+    no_inside = [r for r in rules if not r['conf']['descr'].endswith('from inside')] + \
+        [dict(r, text='') for r in rules if r['conf']['descr'].endswith('from inside')]
+    check(selfcheck.judge_rules(no_inside, {}) == ['OPNsense wrote no "from inside" rule on the inside interfaces (lan)'],
+          'no "from inside" line written for the inside interfaces: found: %r' % (selfcheck.judge_rules(no_inside, {}),))
+    outside = [r for r in rules if not r['conf']['descr'].endswith('from inside')]
+    check(selfcheck.judge_rules(outside, {}) == [], 'no inside interface, so no "from inside" rule given: nothing wrong')
+    check(selfcheck.judge_rules([], {'error': 'Call to undefined method OPNsense\\Routing\\Gateways::getGateways()'}) == [],
+          'the hook stopped before its own list: its error is the reason, not judge_rules()\'s')
+    check(selfcheck.judge_rules([], {}) == ['OPNsense wrote none of the rules it was given, or wrote them otherwise'],
+          'no rule given and no error: found')
+
+
+# ---------------------------------------------------------------------------------------------- PHP
+
+STANDIN_CONFIG = r'''<?php
+$config = ['OPNsense' => ['BlockLists' => ['general' => ['enabled' => getenv('STANDIN_ENABLED') === false ? '1' : getenv('STANDIN_ENABLED'),
+    'direction' => 'both', 'log' => '0']]], 'interfaces' => ['lan' => [], 'wan' => []]];
+define('BLOCKLISTS_FEEDS', getenv('STANDIN_FEEDS'));
+if (getenv('STANDIN_RECORD') !== false) {
+    define('BLOCKLISTS_SELFCHECK_RECORD', getenv('STANDIN_RECORD'));
+}
+'''
+STANDIN_UTIL = r'''<?php
+function is_ipaddrv4($a)
+{
+    return filter_var($a, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) !== false;
+}
+
+function is_ipaddrv6($a)
+{
+    return filter_var($a, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) !== false;
+}
+'''
+# OPNsense's Firewall\Plugin and Rule as the filter's plugin system has them (registerFilterRule(),
+# iterateFilterRules(), getRawRule(), the text), a Firewall\Alias holding two of the plugin's lists and a
+# Routing\Gateways with a WAN gateway. STANDIN_WRITES: 'opnsense' as 26.7's FilterRule writes them; 'no-table',
+# a "from" and "to" no longer read (a field renamed), so "{any}"; 'no-interface', the interface not read;
+# 'pass', every rule a pass; 'none', nothing. STANDIN_ALIAS_FAILS, STANDIN_GATEWAYS_FAIL: an error of
+# OPNsense's where the owner's lists are read, or the gateways (the lab, 2026-12-02).
+STANDIN_FILTER = r'''<?php
+namespace OPNsense\Firewall {
+    class Rule
+    {
+        private $conf;
+        private $mapping;
+
+        public function __construct($conf, $mapping)
+        {
+            $this->conf = $conf;
+            $this->mapping = $mapping;
+        }
+
+        public function getRawRule()
+        {
+            return $this->conf;
+        }
+
+        public function __toString()
+        {
+            $writes = getenv('STANDIN_WRITES') ?: 'opnsense';
+            if ($writes === 'none') {
+                return '';
+            }
+            $r = $this->conf;
+            $out = '';
+            $interfaces = $writes === 'no-interface' || empty($r['interface']) ? [''] : explode(',', $r['interface']);
+            foreach ($interfaces as $if) {
+                $from = $writes === 'no-table' ? '' : ($r['from'] ?? '');
+                $to = $writes === 'no-table' ? '' : ($r['to'] ?? '');
+                $words = [$writes === 'pass' ? 'pass' : $r['type'], $r['direction']];
+                if (!empty($r['log'])) {
+                    $words[] = 'log';
+                }
+                $words[] = 'quick';
+                if ($if !== '') {
+                    $words[] = 'on ' . ($this->mapping[$if]['if'] ?? '##' . $if . '##');
+                }
+                $words[] = $r['ipprotocol'];
+                $words[] = 'from {' . ($from === '' ? 'any' : $from) . '}';
+                $words[] = 'to {' . ($to === '' ? 'any' : $to) . '}';
+                $words[] = 'label "' . substr(md5(json_encode($r) . $if), 0, 8) . '"';
+                $words[] = '# ' . $r['descr'];
+                $out .= implode(' ', $words) . "\n";
+            }
+            return $out;
+        }
+    }
+
+    class Plugin
+    {
+        public $rules = [];
+        public $mapping = [];
+        public $gateways = null;
+
+        public function getInterfaceMapping()
+        {
+            foreach ($this->mapping as $key => $intf) {
+                yield $key => $intf;
+            }
+        }
+
+        public function getGateways()
+        {
+            return $this->gateways;
+        }
+
+        public function registerFilterRule($prio, $conf)
+        {
+            $this->rules[] = [$prio, $conf];
+        }
+
+        public function iterateFilterRules()
+        {
+            foreach ($this->rules as [$prio, $conf]) {
+                yield $prio => new Rule($conf, $this->mapping);
+            }
+        }
+    }
+
+    class AliasItems
+    {
+        public $items = [];
+
+        public function iterateItems()
+        {
+            foreach ($this->items as $i => $item) {
+                yield 'uuid-' . $i => $item;
+            }
+        }
+    }
+
+    class Alias
+    {
+        public $aliases;
+
+        public function __construct()
+        {
+            if (getenv('STANDIN_ALIAS_FAILS')) {
+                throw new \Error('Call to undefined method OPNsense\Firewall\Alias::iterateItems()');
+            }
+            $this->aliases = (object)['alias' => new AliasItems()];
+            $this->aliases->alias->items = [
+                (object)['name' => 'blocklists_feodo', 'enabled' => '1', 'proto' => 'IPv4'],
+                (object)['name' => 'blocklists_spamhaus_drop', 'enabled' => '1', 'proto' => 'IPv4'],
+            ];
+        }
+    }
+}
+
+namespace OPNsense\Routing {
+    class Gateways
+    {
+        public function getGateways()
+        {
+            if (getenv('STANDIN_GATEWAYS_FAIL')) {
+                throw new \Error('Call to undefined method OPNsense\Routing\Gateways::getGateways()');
+            }
+            return [['name' => 'WAN_DHCP', 'interface' => 'wan']];
+        }
+    }
+}
+
+namespace {
+    /* a firewall as the filter sets its plugin system up: a LAN inside, a WAN on DHCP with its gateway */
+    function filter_core_get_initialized_plugin_system()
+    {
+        $fw = new \OPNsense\Firewall\Plugin();
+        $fw->mapping = [
+            'lan' => ['if' => 'igb1', 'ipaddr' => '192.168.1.1', 'ipaddrv6' => 'track6'],
+            'wan' => ['if' => 'igb0', 'ipaddr' => 'dhcp', 'ipaddrv6' => 'dhcp6', 'gateway' => '198.51.100.1'],
+        ];
+        $fw->gateways = new \OPNsense\Routing\Gateways();
+        return $fw;
+    }
+}
+'''
+# The hook as a filter reload runs it: its rules' descriptions, and the error it kept
+HOOK_HARNESS = r'''<?php
+foreach (['config.inc', 'util.inc', 'filter.inc'] as $file) {
+    require_once $file;
+}
+require $argv[1];
+$fw = filter_core_get_initialized_plugin_system();
+blocklists_firewall($fw);
+echo json_encode([array_map(function ($r) {
+    return $r[1]['descr'];
+}, $fw->rules), $GLOBALS['blocklists_selfcheck_error'] ?? null]);
+'''
+
+
+def php_env(tmp, **given):
+    env = {k: v for k, v in os.environ.items() if not k.startswith('STANDIN_')}
+    env['STANDIN_FEEDS'] = os.path.join(SCRIPTS, 'feeds.json')
+    env.update({('STANDIN_' + k.upper()): v for k, v in given.items()})
+    return env
+
+
+def test_php(tmp):
+    if PHP is None:
+        check(True, 'no php here: the hook, the probe and the status are not run')
+        return
+    inc = os.path.join(tmp, 'inc')
+    os.makedirs(inc, exist_ok=True)
+    write(os.path.join(inc, 'config.inc'), STANDIN_CONFIG)
+    write(os.path.join(inc, 'util.inc'), STANDIN_UTIL)
+    write(os.path.join(inc, 'interfaces.inc'), '<?php\n')
+    write(os.path.join(inc, 'filter.inc'), STANDIN_FILTER)
+    harness = os.path.join(tmp, 'hook.php')
+    write(harness, HOOK_HARNESS)
+    record = os.path.join(tmp, 'php-record.json')
+
+    def hook(rec=None, off=None, **given):
+        if off is not None:
+            write(record, off if isinstance(off, str) else json.dumps({'run': 1, 'off': off}))
+        elif os.path.exists(record):
+            os.unlink(record)
+        if rec is not None:
+            given['record'] = rec
+        r = subprocess.run([PHP, '-d', 'include_path=' + inc, '-d', 'log_errors=0', harness, HOOK], capture_output=True,
+                           text=True, env=php_env(tmp, **given), timeout=60)
+        try:
+            return json.loads(r.stdout)
+        except ValueError:
+            return [None, (r.stdout + r.stderr)[-300:]]
+
+    owner = ['Block Lists: blocklists_feodo from inside', 'Block Lists: blocklists_feodo in', 'Block Lists: blocklists_feodo out',
+             'Block Lists: blocklists_spamhaus_drop in', 'Block Lists: blocklists_spamhaus_drop out']
+    got = hook(rec=record)
+    check(got == [owner, None], 'hook: no record - its rules (feodo: from inside, in, out; spamhaus: in, out): %r' % (got,))
+    check(hook(rec=record, off={'rules': {'since': 1, 'checks': ['rules-render']}}) == [[], None],
+          'hook: the rules switched off by the self-check - none registered')
+    check(hook(rec=record, off={'ids': {'since': 1}, 'categories': {'since': 1}})[0] == owner, 'hook: other parts off - its rules as before')
+    check(hook(rec=record, off='{not json')[0] == owner, 'hook: a record not read - its rules as before')
+    check(hook(rec=record, off={'rules': 'yes'})[0] == owner, 'hook: "rules" not as the self-check writes it - its rules as before')
+    got = hook(rec=record, gateways_fail='1')
+    check(got[0] == [] and 'Gateways::getGateways()' in (got[1] or ''),
+          "hook: OPNsense's call failing - caught, no rule, the filter reload goes on, the error kept for the dry run: %r" % (got,))
+    if not os.path.exists(RECORD_PATH):     # a machine that holds one of its own
+        check(hook()[0] == owner, 'hook: the record at its own path, none here - its rules')
+    got = hook(rec='')
+    check(len(got[0]) == 11 and got[0][:6] == ['Block Lists: blocklists_selfcheck %s' % kind for kind in
+                                              ('from inside', 'in', 'out') * 2] and got[0][6:] == owner,
+          "hook: the dry run (the record '') - its own list of every kind, both families, before the owner's: %r" % (got,))
+    got = hook(rec='', enabled='0')
+    check(len(got[0]) == 6 and got[1] is None, 'hook: the dry run with Block Lists off - its own list all the same: %r' % (got,))
+    got = hook(rec='', enabled='0', alias_fails='1')
+    check(len(got[0]) == 6 and 'Alias::iterateItems()' in (got[1] or ''),
+          "hook: OPNsense's aliases no longer read, with Block Lists off - said in the dry run: %r" % (got,))
+    check(hook(rec=record, enabled='0', alias_fails='1') == [[], None], 'hook: and a filter reload reads none of them there')
+
+    # the kit's probe running the hook through the stand-ins, and rules-render on its answer
+    data = json.loads(open(os.path.join(SCRIPTS, 'selfcheck_data.json'), encoding='utf-8').read())
+    dfile = os.path.join(tmp, 'probe-data.json')
+    write(dfile, json.dumps({'opnsense': [], 'models': [],
+                             'firewall': dict(data['firewall'], hook=HOOK)}))
+    kept = {name: getattr(core, name) for name in ('PHP', 'DATA', 'PLUGIN', 'run', '_probe')}
+
+    def render(**given):
+        """The kit's probe run as it runs it, PHP given the stand-ins, and rules-render on what it says."""
+        core._probe = None
+        core.run = lambda argv, timeout=60, **kw: subprocess.run(
+            [argv[0], '-d', 'include_path=' + inc] + argv[1:], capture_output=True, text=True, env=php_env(tmp, **given),
+            timeout=timeout)
+        return core.probe(), core.rules_check()
+
+    try:
+        core.PHP, core.DATA, core.PLUGIN = PHP, dfile, selfcheck
+        answer, r = render()
+        check(r['ok'] and r['part'] == 'rules' and len(answer['firewall']['rules']) == 11,
+              'probe: as 26.7 writes them - rules-render passes, the 11 rules looked at: %r' % (r['reason'][:300],))
+        answer, r = render(writes='no-table')
+        descrs = {rule['conf']['descr'] for rule in answer['firewall']['rules']}
+        named = {d for d in descrs if d + ':' in r['reason']}
+        check(not r['ok'] and named == descrs and len(descrs) == 8 and 'without <blocklists_' in r['reason'],
+              'probe: a table no longer written - each of the rules found, by its description: %d of %d' % (len(named), len(descrs)))
+        answer, r = render(writes='no-interface')
+        check(not r['ok'] and r['reason'].count('written on no interface') == 3,
+              'probe: an interface no longer written - each "from inside" rule found: %r' % (r['reason'],))
+        answer, r = render(writes='pass')
+        check(not r['ok'] and r['reason'].count('not block') == 11, 'probe: written as a pass - every rule found')
+        answer, r = render(writes='none')
+        check(not r['ok'] and 'OPNsense wrote none of the rules it was given' in r['reason'] and 'blocking nothing' in r['reason'],
+              'probe: nothing written - found: %r' % (r['reason'][:200],))
+        answer, r = render(alias_fails='1')
+        check(not r['ok'] and r['reason'] == 'the hook stopped: Call to undefined method OPNsense\\Firewall\\Alias::iterateItems()',
+              "probe: the hook stopping on the owner's lists, caught - failed, its own list still right: %r" % (r['reason'],))
+        answer, r = render(gateways_fail='1')
+        check(r['reason'] == 'the hook stopped: Call to undefined method OPNsense\\Routing\\Gateways::getGateways()',
+              'probe: the hook stopping in blocklists_inside(), which its own list calls too - said once, as the hook\'s: %r'
+              % (r['reason'],))
+        answer, r = render(enabled='0')
+        check(r['ok'] and len(answer['firewall']['rules']) == 6, 'probe: Block Lists off - its own list looked at all the same')
+        answer, r = render(enabled='0', alias_fails='1')
+        check(not r['ok'] and r['reason'] == 'the hook stopped: Call to undefined method OPNsense\\Firewall\\Alias::iterateItems()',
+              "probe: Block Lists off and OPNsense's aliases no longer read - failed, as where it is on: %r" % (r['reason'],))
+        answer, r = render()
+        check(r['ok'], 'probe: the stand-ins as before - passes again, nothing kept from before')
+    finally:
+        for name, value in kept.items():
+            setattr(core, name, value)
+
+    # the bell in OPNsense's header: the generated status class
+    status = os.path.join(tmp, 'status.php')
+    write(status, r'''<?php
+namespace OPNsense\System {
+    abstract class AbstractStatus
+    {
+        public $internalPriority;
+        public $internalPersistent;
+        public $internalTitle;
+        public $internalLocation;
+        public $internalStatus = 'OK';
+        public $internalTimestamp;
+        public $internalMessage = '';
+    }
+
+    class SystemStatusCode
+    {
+        const WARNING = 'WARNING';
+    }
+}
+
+namespace {
+    if (!function_exists('gettext')) {
+        function gettext($text)
+        {
+            return $text;
+        }
+    }
+
+    define('BLOCKLISTS_SELFCHECK_STATUS', $argv[2]);
+    require $argv[1];
+    $s = new OPNsense\System\Status\BlockListsStatus();
+    $s->collectStatus();
+    echo json_encode([$s->internalStatus, $s->internalMessage, $s->internalTimestamp, $s->internalTitle,
+        $s->internalLocation, $s->internalPersistent]);
+}
+''')
+
+    def bell(off):
+        if off is None:
+            if os.path.exists(record):
+                os.unlink(record)
+        else:
+            write(record, json.dumps({'run': 1, 'off': off}))
+        r = subprocess.run([PHP, status, STATUS, record], capture_output=True, text=True, timeout=60)
+        try:
+            return json.loads(r.stdout)
+        except ValueError:
+            return ['error', (r.stdout + r.stderr)[-300:]]
+
+    check(bell(None)[0] == 'OK' and bell({})[0] == 'OK', 'status: no record, or nothing off - nothing said')
+    check(bell({'gone': {'since': 5}})[0] == 'OK', 'status: a part this version does not know - nothing said')
+    s = bell({'ids': {'since': 300, 'checks': ['ids-states']}, 'rules': {'since': 200, 'checks': ['rules-render']}})
+    check(s[0] == 'WARNING' and 'Switched off until a later check passes: IPS drops, Block rules.' in s[1]
+          and s[1].startswith('Something Block Lists relies on in OPNsense changed') and s[2] == 200,
+          'status: the parts off named, dated by the first to go off: %r' % (s[:3],))
+    check(s[3:] == ['Block Lists', '/ui/blocklists', True], 'status: no X, linked to the plugin\'s page, titled Block Lists')
+    s = bell({'ids': {'since': 100, 'checks': ['ids-states'], 'in_use': False}, 'rules': {'since': 200, 'in_use': True}})
+    check(s[0] == 'WARNING' and 'passes: Block rules.' in s[1] and s[2] == 200, 'status: a part not in use left out, its time too: %r' % (s[:3],))
+    check(bell({'ids': {'since': 300, 'in_use': False}})[0] == 'OK', 'status: only a part not in use off - nothing said')
+    if os.path.exists(record):
+        os.unlink(record)
+
+
+# ------------------------------------------------------------------------------------------- the wiring
 
 def test_wiring():
     def text(*parts):
         with open(os.path.join(ROOT, *parts), encoding='utf-8') as fh:
             return fh.read()
-    start = text('src', 'etc', 'rc.syshook.d', 'start', '50-blocklists')
-    update = text('src', 'etc', 'rc.syshook.d', 'update', '50-blocklists')
+    # config.xml is read in one place, under OPNsense's lock: a script that parsed it itself would find it empty or
+    # cut short in the middle of a save (selfcheck.py parses the IDS model's file)
+    alone = [name for name in sorted(os.listdir(SCRIPTS)) if name.endswith('.py') and name not in ('selfcheck.py', 'config_xml.py')
+             and re.search(r'\bET\.(parse|fromstring|iterparse)\(', text('src', 'opnsense', 'scripts', 'blocklists', name))
+             and not name.startswith('selfcheck_')]
+    check(alone == [], 'config.xml: every script reads it through config_xml.py: %r' % (alone,))
+    start = text('src', 'etc', 'rc.syshook.d', 'start', '50-blocklists-selfcheck')
+    update = text('src', 'etc', 'rc.syshook.d', 'update', '50-blocklists-selfcheck')
     check('/usr/sbin/daemon -f "${S}" --after boot --wait' in start and start.startswith('#!/bin/sh'),
           'start hook: the check detached at boot, waiting for installs to end')
     check('/usr/sbin/daemon -f "${S}" --after update --wait' in update and update.startswith('#!/bin/sh'),
           'update hook: the check detached after an update of OPNsense, waiting for it to end')
     install = text('install', 'install.sh')
+    copy = install.find('cp -R "${HERE}/src/" /usr/local/')
+    old = install.find('rm -f /usr/local/etc/rc.syshook.d/start/50-blocklists /usr/local/etc/rc.syshook.d/update/50-blocklists \\\n'
+                       '    /usr/local/opnsense/scripts/blocklists/selfcheck.php\n')
+    check(copy != -1 and old > copy, "install.sh: the self-check's files of the releases before the kit taken away, after the copy")
     after = install.find('categories.py --installed || true')
     line = '/usr/sbin/daemon -f /usr/local/opnsense/scripts/blocklists/selfcheck.py --after install --wait'
-    check(after != -1 and install.find(line) > after, 'install.sh: the check after the plugin\'s install, detached')
-    check('chmod 755 /usr/local/etc/rc.syshook.d/start/50-blocklists /usr/local/etc/rc.syshook.d/update/50-blocklists' in install,
-          'install.sh: the hooks made programs, as rc.syshook runs them')
-    check(line in text('pkg', 'post-install.sh'), 'post-install.sh: the check after the package\'s install, detached')
-    check(line + ' || true' in install and line + ' || true' in text('pkg', 'post-install.sh'),
+    check(after != -1 and install.find(line) > after, "install.sh: the check after the plugin's install, detached")
+    check('/usr/local/etc/rc.syshook.d/start/50-blocklists-selfcheck \\\n    /usr/local/etc/rc.syshook.d/update/50-blocklists-selfcheck\n'
+          in install, 'install.sh: the hooks made programs, as rc.syshook runs them')
+    post = text('pkg', 'post-install.sh')
+    check(line in post and post.find(line) > post.find('place-menu.sh'), "post-install.sh: the check after the package's install, detached")
+    gone = post.find('rm -f /usr/local/etc/rc.syshook.d/start/50-blocklists /usr/local/etc/rc.syshook.d/update/50-blocklists \\\n'
+                     '    /usr/local/opnsense/scripts/blocklists/selfcheck.php\n')
+    check(gone != -1 and gone < post.find(line), "post-install.sh: the same files of 1.0.6 taken away, before the check starts")
+    check(re.search(re.escape(line) + r'.*\|\| true$', install, re.M) and re.search(re.escape(line) + r'.*\|\| true$', post, re.M),
           'install.sh, post-install.sh: a launch that fails stops neither (set -e)')
-    cron = text('src', 'etc', 'cron.d', 'blocklists')
+    cron = text('src', 'etc', 'cron.d', 'blocklists-selfcheck')
     check('\n41 * * * * root /usr/local/opnsense/scripts/blocklists/selfcheck.py --after recheck > /dev/null 2>&1\n' in cron,
-          'cron: the self-check looks again every hour (only while a part is off)')
+          'cron: the self-check looks again every hour (only while a part is off), at the minute it did')
+    check(not [ln for ln in text('src', 'etc', 'cron.d', 'blocklists').splitlines() if 'selfcheck' in ln and not ln.startswith('#')],
+          "cron: the plugin's own cron file no longer runs the check, so it is not run twice")
     actions = text('src', 'opnsense', 'service', 'conf', 'actions.d', 'actions_blocklists.conf')
-    check('[selfcheck]\ncommand:/usr/local/opnsense/scripts/blocklists/selfcheck.py\nparameters:\n' in actions,
-          'configd: configctl blocklists selfcheck runs it, with no parameter')
+    check(actions.count('[selfcheck]\ncommand:/usr/local/opnsense/scripts/blocklists/selfcheck.py\nparameters:\n') == 1,
+          'configd: configctl blocklists selfcheck runs it, by the same name as before, with no parameter, once')
     uninstall = text('install', 'uninstall.sh')
-    for path in ('/usr/local/etc/rc.syshook.d/start/50-blocklists', '/usr/local/etc/rc.syshook.d/update/50-blocklists',
+    for path in ('/usr/local/etc/rc.syshook.d/start/50-blocklists-selfcheck', '/usr/local/etc/rc.syshook.d/update/50-blocklists-selfcheck',
+                 '/usr/local/etc/cron.d/blocklists-selfcheck',
                  '/usr/local/opnsense/mvc/app/library/OPNsense/System/Status/BlockListsStatus.php'):
         check(path in uninstall, 'uninstall.sh: %s removed by its own path' % path)
+    check('rm -f /usr/local/etc/rc.syshook.d/start/50-blocklists /usr/local/etc/rc.syshook.d/update/50-blocklists\n' in uninstall,
+          'uninstall.sh: the hooks by their old names removed too')
+    check(not os.path.exists(os.path.join(SCRIPTS, 'selfcheck.php'))
+          and not os.path.exists(os.path.join(SRC, 'etc', 'rc.syshook.d', 'start', '50-blocklists'))
+          and not os.path.exists(os.path.join(SRC, 'etc', 'rc.syshook.d', 'update', '50-blocklists')),
+          'selfcheck.php and the hooks by their old names are gone from src/')
     # every reader of the record reads the same file
     readers = {
         'safemode.py': text('src', 'opnsense', 'scripts', 'blocklists', 'safemode.py'),
         'blocklists.inc': text('src', 'etc', 'inc', 'plugins.inc.d', 'blocklists.inc'),
         'BlockListsStatus.php': text('src', 'opnsense', 'mvc', 'app', 'library', 'OPNsense', 'System', 'Status', 'BlockListsStatus.php'),
         'blocklists_ut1.py': text('src', 'opnsense', 'scripts', 'unbound', 'blocklists', 'blocklists_ut1.py'),
+        'selfcheck_data.json': text('src', 'opnsense', 'scripts', 'blocklists', 'selfcheck_data.json'),
     }
     for name, body in readers.items():
         check(RECORD_PATH in body, '%s reads the record at %s' % (name, RECORD_PATH))
+    hook = readers['blocklists.inc']
+    check("blocklists_selfcheck_off('rules')" in hook and "$GLOBALS['blocklists_selfcheck_error']" in hook
+          and 'blocklists_rules_off' not in hook and 'blocklists_rules_error' not in hook,
+          "the hook reads the kit's record function and keeps its error where the kit's dry run reads it")
     workflow = text('.github', 'workflows', 'checks.yml')
-    check('python3 tools/test-selfcheck.py' in workflow and 'php tools/test-selfcheck.php' in workflow,
-          'checks.yml runs both self-check tests')
+    check('python3 tools/test-selfcheck.py' in workflow and 'python3 tools/test-selfcheck-core.py' in workflow
+          and 'test-selfcheck.php' not in workflow, "checks.yml runs both self-check tests, the kit's and this one")
 
 
 def main():
@@ -910,13 +1405,14 @@ def main():
         safemode.RECORD = os.path.join(tmp, 'selfcheck.json')
         check(shipped == RECORD_PATH, 'safemode: the record is %s' % RECORD_PATH)
         test_safemode(tmp)
-        test_decide()
-        test_selfcheck(tmp)
-        test_main(tmp)
         test_readers(tmp)
         test_handler(tmp)
         test_unbound_probe(tmp)
         test_checks(tmp)
+        test_parts(tmp)
+        test_kit_run(tmp)
+        test_judge_rules()
+        test_php(tmp)
         safemode.RECORD = shipped
         test_wiring()
     finally:

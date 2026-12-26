@@ -228,10 +228,11 @@ class Watch:
             m = os.stat(CONFIG).st_mtime
         except OSError:
             m = None
-        if m != self.config_mtime or self.conf is None:
+        conf = categories.settings(CONFIG) if m != self.config_mtime or self.conf is None else None
+        # not read: what was read last stands, and it is asked again at the next reading
+        if conf is not None or self.conf is None:
             self.config_mtime = m
-            self.conf = categories.settings(CONFIG) or {'enabled': False, 'exceptions': [],
-                                                        'policies': policies.read(None), 'root': None}
+            self.conf = conf or {'enabled': False, 'exceptions': [], 'policies': policies.read(None), 'root': None}
             self.root = self.conf['root']
             self.problem = policies.sni_problem(self.root)
             self.nat = policies.nat_problem(self.root)
@@ -372,6 +373,9 @@ class Watch:
         st = self.state
         summary = {'run': int(now), 'read': 0, 'matched': 0, 'cut': 0, 'connections': 0, 'refused': {}}
         mine = self.conf['policies']
+        if self.root is None:
+            # config.xml not read, and never yet by this run: nothing cut, and nothing forgotten
+            return summary
         if not mine['on'] or not any(r['enabled'] for r in mine['rows']) or self.problem is not None:
             # off, or no server name logged: nothing read, and the log taken from its end when it is on
             if st.get('since'):

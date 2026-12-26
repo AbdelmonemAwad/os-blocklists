@@ -49,6 +49,8 @@ if importlib.util.find_spec('fcntl') is None:     # Windows: the scripts lock wi
 import cut          # noqa: E402
 import ja4_cut      # noqa: E402
 
+cut.safemode.RECORD = ''    # nothing switched off by the self-check, wherever this runs
+
 FAILED = []
 CHECKS = [0]
 
@@ -522,6 +524,18 @@ def test_ja4(tmp, fake):
     check('; 2 dropped in hardware now' in w.message(summary), 'ja4_cut.py: the count in the message')
     check('2 connections dropped in hardware' in logs(events), 'ja4_cut.py: the count in the system log')
 
+    # config.xml that cannot be read: what was listed stands, and a run that never read it forgets nothing
+    said, ja4_cut.settings = ja4_cut.settings, lambda: ([], ja4_cut.UNREAD, [], False)
+    os.utime(ja4_cut.CONFIG, (1, 1))
+    w.once()
+    kept = dict(w.status)
+    check(w.listed == [FP] and kept['listed'] == [FP], 'ja4_cut.py: config.xml not read - the fingerprints read last stand')
+    fresh = ja4_cut.Watch()
+    fresh.status = dict(kept)
+    fresh.once()
+    check(fresh.listed == [] and fresh.status == kept, 'ja4_cut.py: config.xml never read by this run - nothing forgotten')
+    ja4_cut.settings = said
+
     w, summary, events = ja4_once(tmp, fake, 0)
     check(summary.get('dropped') == 0 and summary['cut'] == 2 and '0 connections dropped in hardware' in logs(events),
           'ja4_cut.py: 0 dropped (the switch off), logged, the kills as before')
@@ -606,6 +620,61 @@ def test_ja4_minute(tmp):
         ja4_cut.LOCK = os.path.join(ja4_cut.STATE_DIR, 'lock')
 
 
+def test_rules_off(tmp, fake):
+    """The self-check's safe mode: with the block rules switched off nothing blocks a listed address, so cut.py cuts
+    and drops nothing for one, whatever the lists gain, and hands back what it had dropped; until the switch back on
+    is done the same; and then the first run cuts what the lists name."""
+    both = {'blocklists_feodo': {'203.0.113.0/24'}, 'blocklists_cins_army': {'198.51.100.7/32'}}
+    state = os.path.join(tmp, 'rules-off')
+    saved = cut.safemode.RECORD
+    cut.safemode.RECORD = os.path.join(tmp, 'rules-off.json')
+
+    def record(**kept):
+        with open(cut.safemode.RECORD, 'w') as fh:
+            json.dump(dict({'run': 1, 'off': {}}, **kept), fh)
+    off = {'rules': {'since': 1, 'checks': ['rules-render']}}
+    try:
+        summary, events = release_run(state, both, fake, 3)
+        check(kinds(events) == ['drop_addresses', 'kill', 'kill'], 'cut.py: no record of the self-check - as before')
+        record(off={'ids': {'since': 1, 'checks': ['ids-states']}})
+        summary, events = release_run(state, dict(both, blocklists_feodo={'203.0.113.0/24', '192.0.2.200/32'}), fake, 1)
+        check(kinds(events) == ['drop_addresses', 'kill'] and 'released' not in summary,
+              'cut.py: another part switched off - as before (%s)' % kinds(events))
+        record(off=off)
+        summary, events = release_run(state, both, fake, 2)
+        check(kinds(events) == ['release_addresses'] and summary['cut'] == 0 and 'dropped' not in summary,
+              'cut.py: the block rules off - nothing cut or dropped, what was dropped handed back (%s)' % kinds(events))
+        check(events[0] == ('release_addresses', ['192.0.2.200', '198.51.100.7', '203.0.113.5']),
+              'cut.py: every entry of every list handed back')
+        check('switched the block rules off' in summary['message']
+              and summary['message'].endswith('; 2 handed back from hardware now'), 'cut.py: and the page is told so')
+        check([name for name in os.listdir(state) if name.startswith('blocklists_')] == [],
+              'cut.py: what the lists held forgotten')
+        summary, events = release_run(state, dict(both, blocklists_feodo={'192.0.2.200/32'}), fake, 2)
+        check(kinds(events) == [] and 'released' not in summary, 'cut.py: the lists gain an entry meanwhile - nothing done')
+        record(due={'rules': {'since': 2}})
+        summary, events = release_run(state, both, fake, 3)
+        check(kinds(events) == [], 'cut.py: on again with the filter still to be reloaded - nothing done yet')
+        record()
+        summary, events = release_run(state, both, fake, 3)
+        check(kinds(events) == ['drop_addresses', 'kill', 'kill'] and summary['cut'] == 2,
+              'cut.py: the rules back - the first run cuts what the lists name')
+        # a hand-back left at its deadline is tried again, though what the lists held is forgotten
+        record(off=off)
+        deadline, cut.HW_DEADLINE = cut.HW_DEADLINE, 1
+        try:
+            summary, events = release_run(state, both, fake, 'stuck')
+        finally:
+            cut.HW_DEADLINE = deadline
+        check(summary.get('released') == cut.UNKNOWN and 'not known' in summary['message'] and settle(cut),
+              'cut.py: a hand-back left at its deadline with the rules off, said')
+        summary, events = release_run(state, both, fake, 2)
+        check(('release_addresses', ['198.51.100.7', '203.0.113.5']) in events and summary.get('released') == 2,
+              'cut.py: and done by the next run')
+    finally:
+        cut.safemode.RECORD = saved
+
+
 def main():
     tmp = tempfile.mkdtemp(prefix='blocklists-hwdrop-')
     try:
@@ -622,6 +691,7 @@ def main():
         test_within()
         test_cut(runs, fake)
         test_release(runs, fake)
+        test_rules_off(runs, fake)
         test_ja4(runs, fake)
         if hasattr(sys.modules['fcntl'], 'flock'):
             test_ja4_minute(tmp)

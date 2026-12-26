@@ -41,6 +41,7 @@ class ServiceController extends ApiControllerBase
     public function statusAction()
     {
         $status = $this->json('status');
+        $status['rules'] = BlockLists::text($status['rules'] ?? '');
         if (isset($status['categories']) && is_array($status['categories'])) {
             $status['categories']['message'] = BlockLists::text($status['categories']['message'] ?? []);
             unset($status['categories']['rows'], $status['categories']['refused']);

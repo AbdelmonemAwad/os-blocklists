@@ -78,6 +78,9 @@ import urllib.request
 import xml.etree.ElementTree as ET
 import zipfile
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import config_xml                                                        # noqa: E402
+
 CONFIG = '/conf/config.xml'
 FEEDS = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'feeds.json')
 STATE_DIR = '/var/db/os-blocklists/threatfox'
@@ -256,7 +259,7 @@ def settings(path=None):
     """(state, key, hours) from config.xml: state 'ready', or why nothing is fetched (NOT_READY); the
     saved Auth-Key and the recent additions' pace in hours when ready, None else."""
     try:
-        root = ET.parse(path or CONFIG).getroot()
+        root = config_xml.root(path or CONFIG)
     except (OSError, ET.ParseError):
         return 'unread', None, None
     general = root.find('OPNsense/BlockLists/general')

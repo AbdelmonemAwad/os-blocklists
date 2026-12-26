@@ -20,6 +20,13 @@ fi
 
 install -d -o root -g wheel -m 0750 /var/db/os-blocklists
 
+# The self-check files of 1.0.6, the one release that had them, where an install from its archive left them:
+# they are no files of a package, so pkg does not take them away. Its hooks by their old names - the kit's are
+# 50-blocklists-selfcheck - and its PHP look, now the kit's selfcheck_probe.php. Left, the old hooks would
+# start the check twice. install/install.sh takes away the same.
+rm -f /usr/local/etc/rc.syshook.d/start/50-blocklists /usr/local/etc/rc.syshook.d/update/50-blocklists \
+    /usr/local/opnsense/scripts/blocklists/selfcheck.php
+
 if [ -f /usr/local/opnsense/mvc/script/run_migrations.php ]; then
 	/usr/local/opnsense/mvc/script/run_migrations.php OPNsense/BlockLists
 fi
@@ -53,13 +60,6 @@ if [ -x /usr/local/opnsense/scripts/blocklists/categories.py ]; then
 	/usr/local/opnsense/scripts/blocklists/categories.py --installed || true
 fi
 
-# The self-check (selfcheck.py, 2026-12-01), as after every install or update of the plugin. pkg is still in
-# its transaction here, so it is started detached and waits (--wait) until pkg and OPNsense's firmware run
-# have ended. install/install.sh runs the same.
-if [ -x /usr/local/opnsense/scripts/blocklists/selfcheck.py ]; then
-	/usr/sbin/daemon -f /usr/local/opnsense/scripts/blocklists/selfcheck.py --after install --wait || true
-fi
-
 # The page's place in the menu: the XGS section where os-xgs-npu is installed, Firewall where it is
 # not. The menu file is not one of the package's files; place-menu.sh writes it and says which it
 # chose.
@@ -72,3 +72,12 @@ xgs)	echo "Block Lists installed: the page is at XGS > Block Lists" ;;
 own)	echo "Block Lists installed: the page is at Firewall > Block Lists" ;;
 *)	echo "Block Lists installed; its menu file was not written: run /usr/local/opnsense/scripts/blocklists/place-menu.sh" ;;
 esac
+
+# selfcheck: begin - written by os-xgs-npu's tools/selfcheck/generate.py from selfcheck.json
+# The self-check (selfcheck.py), as after every install or update of the plugin. pkg is still in its
+# transaction here, so it is started detached and waits (--wait) until pkg and OPNsense's firmware run have
+# ended. install/install.sh runs the same.
+if [ -x /usr/local/opnsense/scripts/blocklists/selfcheck.py ]; then
+	/usr/sbin/daemon -f /usr/local/opnsense/scripts/blocklists/selfcheck.py --after install --wait > /dev/null 2>&1 || true
+fi
+# selfcheck: end

@@ -99,7 +99,8 @@ import urllib.request
 import xml.etree.ElementTree as ET
 import zlib
 
-import safemode     # beside this script; it imports nothing of the plugin's
+import config_xml   # beside this script, and safemode; they import nothing of the plugin's
+import safemode
 
 CONFIG = '/conf/config.xml'
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -278,7 +279,7 @@ def settings(path=None):
     written), the exceptions (checked, lowercased, each once), the pace in hours, and the web policies
     by user (policies.read()) with the tree they were read from (root)."""
     try:
-        root = ET.parse(path or CONFIG).getroot()
+        root = config_xml.root(path or CONFIG)
     except (OSError, ET.ParseError):
         return None
     general = root.find('OPNsense/BlockLists/general')
@@ -1021,6 +1022,8 @@ def page(conf, entries=None, status=None):
     per_name = per_name if isinstance(per_name, int) and per_name > 0 else 820
     chosen = set((conf or {}).get('categories') or [])
     named = set(by_policy(conf))
+    # Unbound is given nothing meanwhile, whatever the last run applied
+    held_off = safemode.off('categories') is not None
     rows = []
     for cid, entry in sorted(entries.items()):
         st = archives.get(entry['archive']) if isinstance(archives.get(entry['archive']), dict) else {}
@@ -1031,7 +1034,7 @@ def page(conf, entries=None, status=None):
             'names': names, 'counted': bool(st.get('fetched')), 'approximate': entry['approximate'] and not st.get('fetched'),
             'memory': names * per_name if isinstance(names, int) else None,
             'refused': data_text(entry['refused']) if entry['refused'] else '',
-            'chosen': cid in chosen, 'applied': cid in applied,
+            'chosen': cid in chosen, 'applied': cid in applied and not held_off,
             'policy': cid in named and cid not in chosen,
             'state': (st.get('message') or [T('not fetched yet')]) if wanted else '',
             # name and description are msgids of categories.json where it holds the category
@@ -1055,8 +1058,9 @@ def page(conf, entries=None, status=None):
         'refused': status.get('refused') if isinstance(status.get('refused'), dict) else {},  # cid: T()
         'exceptions': (conf or {}).get('exceptions') or [],
         'names': sum(held.values()), 'memory': sum(held.values()) * per_name, 'bytes_per_name': per_name,
-        'message': [SAFE_MODE] if safemode.off('categories') else (
+        'message': [SAFE_MODE] if held_off else (
             status.get('message') if isinstance(status.get('message'), list) else []), 'busy': busy(),
+        'held_off': held_off,
         'unbound': bool((conf or {}).get('unbound')), 'handler': os.path.isfile(HANDLER),
         'users': {'addresses': mine.get('addresses') or 0, 'entries': their, 'memory': their * per_name,
                   'changed': stamp(mine['changed']) if isinstance(mine.get('changed'), int) else '',

@@ -1,0 +1,162 @@
+{
+ "rules": [
+  {
+   "conf": {
+    "#priority": 1,
+    "descr": "Block Lists: blocklists_selfcheck from inside",
+    "direction": "in",
+    "interface": "lan",
+    "ipprotocol": "inet",
+    "label": "d9518030c92c5062f07805b41cd80247",
+    "log": true,
+    "quick": true,
+    "to": "<blocklists_selfcheck>",
+    "type": "block"
+   },
+   "text": "#debug:Gateway not allowed for block rules\nblock in log quick on igb1 inet from {any} to {<blocklists_selfcheck>} label \"d9518030c92c5062f07805b41cd80247\" # Block Lists: blocklists_selfcheck from inside\n"
+  },
+  {
+   "conf": {
+    "#priority": 1,
+    "descr": "Block Lists: blocklists_selfcheck in",
+    "direction": "in",
+    "from": "<blocklists_selfcheck>",
+    "ipprotocol": "inet",
+    "label": "513e9a8b218582b757df1b5f7a122d2f",
+    "log": false,
+    "quick": true,
+    "type": "block"
+   },
+   "text": "#debug:Gateway not allowed for block rules\nblock in quick inet from {<blocklists_selfcheck>} to {any} label \"513e9a8b218582b757df1b5f7a122d2f\" # Block Lists: blocklists_selfcheck in\n"
+  },
+  {
+   "conf": {
+    "#priority": 1,
+    "descr": "Block Lists: blocklists_selfcheck out",
+    "direction": "out",
+    "ipprotocol": "inet",
+    "label": "36971d363cab479a99d0ba98bd4094e0",
+    "log": false,
+    "quick": true,
+    "to": "<blocklists_selfcheck>",
+    "type": "block"
+   },
+   "text": "#debug:Gateway not allowed for block rules\nblock out quick inet from {any} to {<blocklists_selfcheck>} label \"36971d363cab479a99d0ba98bd4094e0\" # Block Lists: blocklists_selfcheck out\n"
+  },
+  {
+   "conf": {
+    "#priority": 1,
+    "descr": "Block Lists: blocklists_selfcheck from inside",
+    "direction": "in",
+    "interface": "lan",
+    "ipprotocol": "inet6",
+    "label": "adc84460fcdf167413e31f6db2c97d54",
+    "log": true,
+    "quick": true,
+    "to": "<blocklists_selfcheck>",
+    "type": "block"
+   },
+   "text": "#debug:Gateway not allowed for block rules\nblock in log quick on igb1 inet6 from {any} to {<blocklists_selfcheck>} label \"adc84460fcdf167413e31f6db2c97d54\" # Block Lists: blocklists_selfcheck from inside\n"
+  },
+  {
+   "conf": {
+    "#priority": 1,
+    "descr": "Block Lists: blocklists_selfcheck in",
+    "direction": "in",
+    "from": "<blocklists_selfcheck>",
+    "ipprotocol": "inet6",
+    "label": "b00a3ed4f59cc08cb6f5b16a317d689c",
+    "log": false,
+    "quick": true,
+    "type": "block"
+   },
+   "text": "#debug:Gateway not allowed for block rules\nblock in quick inet6 from {<blocklists_selfcheck>} to {any} label \"b00a3ed4f59cc08cb6f5b16a317d689c\" # Block Lists: blocklists_selfcheck in\n"
+  },
+  {
+   "conf": {
+    "#priority": 1,
+    "descr": "Block Lists: blocklists_selfcheck out",
+    "direction": "out",
+    "ipprotocol": "inet6",
+    "label": "3df3f37bd5c89866c30194e06bb64bc9",
+    "log": false,
+    "quick": true,
+    "to": "<blocklists_selfcheck>",
+    "type": "block"
+   },
+   "text": "#debug:Gateway not allowed for block rules\nblock out quick inet6 from {any} to {<blocklists_selfcheck>} label \"3df3f37bd5c89866c30194e06bb64bc9\" # Block Lists: blocklists_selfcheck out\n"
+  },
+  {
+   "conf": {
+    "#priority": 1,
+    "descr": "Block Lists: blocklists_feodo from inside",
+    "direction": "in",
+    "interface": "lan",
+    "ipprotocol": "inet",
+    "label": "284dba179308dd4a6c1f16b0d9ce7e5a",
+    "log": true,
+    "quick": true,
+    "to": "<blocklists_feodo>",
+    "type": "block"
+   },
+   "text": "#debug:Gateway not allowed for block rules\nblock in log quick on igb1 inet from {any} to {<blocklists_feodo>} label \"284dba179308dd4a6c1f16b0d9ce7e5a\" # Block Lists: blocklists_feodo from inside\n"
+  },
+  {
+   "conf": {
+    "#priority": 1,
+    "descr": "Block Lists: blocklists_feodo in",
+    "direction": "in",
+    "from": "<blocklists_feodo>",
+    "ipprotocol": "inet",
+    "label": "09b46b5d01027a1108fd6145d84634ad",
+    "log": false,
+    "quick": true,
+    "type": "block"
+   },
+   "text": "#debug:Gateway not allowed for block rules\nblock in quick inet from {<blocklists_feodo>} to {any} label \"09b46b5d01027a1108fd6145d84634ad\" # Block Lists: blocklists_feodo in\n"
+  },
+  {
+   "conf": {
+    "#priority": 1,
+    "descr": "Block Lists: blocklists_feodo out",
+    "direction": "out",
+    "ipprotocol": "inet",
+    "label": "8037462d293d856b323b45373d6ec004",
+    "log": false,
+    "quick": true,
+    "to": "<blocklists_feodo>",
+    "type": "block"
+   },
+   "text": "#debug:Gateway not allowed for block rules\nblock out quick inet from {any} to {<blocklists_feodo>} label \"8037462d293d856b323b45373d6ec004\" # Block Lists: blocklists_feodo out\n"
+  },
+  {
+   "conf": {
+    "#priority": 1,
+    "descr": "Block Lists: blocklists_spamhaus_drop in",
+    "direction": "in",
+    "from": "<blocklists_spamhaus_drop>",
+    "ipprotocol": "inet",
+    "label": "9b451dd8e4f15e06ab0119abd8a71b38",
+    "log": false,
+    "quick": true,
+    "type": "block"
+   },
+   "text": "#debug:Gateway not allowed for block rules\nblock in quick inet from {<blocklists_spamhaus_drop>} to {any} label \"9b451dd8e4f15e06ab0119abd8a71b38\" # Block Lists: blocklists_spamhaus_drop in\n"
+  },
+  {
+   "conf": {
+    "#priority": 1,
+    "descr": "Block Lists: blocklists_spamhaus_drop out",
+    "direction": "out",
+    "ipprotocol": "inet",
+    "label": "4a8b9f6108006d8d1fb3ce27fa9135e3",
+    "log": false,
+    "quick": true,
+    "to": "<blocklists_spamhaus_drop>",
+    "type": "block"
+   },
+   "text": "#debug:Gateway not allowed for block rules\nblock out quick inet from {any} to {<blocklists_spamhaus_drop>} label \"4a8b9f6108006d8d1fb3ce27fa9135e3\" # Block Lists: blocklists_spamhaus_drop out\n"
+  }
+ ],
+ "written_by": "opnsense/core 26.7 Firewall classes (Plugin, FilterRule, Rule, Util)"
+}

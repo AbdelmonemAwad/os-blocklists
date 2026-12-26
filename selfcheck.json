@@ -1,0 +1,55 @@
+{
+ "selfcheck": 1,
+ "plugin": "os-blocklists",
+ "scripts": "blocklists",
+ "tag": "blocklists",
+ "title": "Block Lists",
+ "location": "/ui/blocklists",
+ "status": "BlockLists",
+ "parts": {
+  "rules": {
+   "name": "the block rules",
+   "label": "Block rules",
+   "off": "The rules hook registers no rule and the filter is reloaded: what the lists blocked passes. The lists' aliases stay, and block nothing; this plugin cuts no connection for them, and what the coprocessor had dropped for them by its cut goes back to the host within a minute. A list chosen in XGS: Settings is os-xgs-npu's to cut, and goes on being cut.",
+   "looks": "The block rules as OPNsense's own classes write them, the owner's lists and one list of the check's own (each a quick block that still matches its own table, a \"from inside\" rule on the inside interfaces), and the firewall classes and functions the rules hook calls."
+  },
+  "ids": {
+   "name": "what the IPS drops",
+   "label": "IPS drops",
+   "off": "Nothing the IPS drops is entered, and blocklists_ids is emptied. The IPS itself goes on as OPNsense runs it.",
+   "looks": "OPNsense's IDS settings (its IPS modes), where OPNsense has Suricata write its log, the blocked alerts in that log read as the blocker reads them, and the firewall's own addresses (ifconfig) and pf's states read as its guard reads them."
+  },
+  "categories": {
+   "name": "the web categories",
+   "label": "Web categories",
+   "off": "The Unbound handler is no handler OPNsense takes and nothing is fetched; Unbound's blocklist is rebuilt without the categories' policy, the owner's own lists as before. The web policies' cut by server name goes on, with the names fetched before.",
+   "looks": "OPNsense's own Unbound blocklist update run over the plugin's handler, as an update would merge it."
+  }
+ },
+ "contract": {
+  "classes:OPNsense\\Firewall\\Plugin": "rules",
+  "classes:OPNsense\\Firewall\\Alias": "rules",
+  "classes:OPNsense\\Firewall\\Alias::getByName": null,
+  "classes:OPNsense\\Firewall\\Alias::performValidation": null,
+  "classes:OPNsense\\Firewall\\Alias::serializeToConfig": null,
+  "functions:is_ipaddrv4": "rules",
+  "functions:is_ipaddrv6": "rules"
+ },
+ "skip": [
+  "files:/usr/local/opnsense/mvc/app/views/layout_partials/base_dialog.volt",
+  "files:/usr/local/opnsense/mvc/app/views/layout_partials/base_form.volt"
+ ],
+ "firewall": {
+  "part": "rules",
+  "marker": "Block Lists: ",
+  "function": "blocklists_firewall"
+ },
+ "models": ["OPNsense\\BlockLists\\BlockLists"],
+ "own": [
+  "src/etc/inc/plugins.inc.d/blocklists.inc",
+  "src/etc/cron.d/blocklists"
+ ],
+ "anchors": {
+  "readme": "^## Where it fits"
+ }
+}

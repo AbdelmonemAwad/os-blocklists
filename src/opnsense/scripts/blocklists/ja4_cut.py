@@ -67,7 +67,11 @@ import time
 import xml.etree.ElementTree as ET
 from datetime import datetime
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import config_xml                                                        # noqa: E402
+
 CONFIG = '/conf/config.xml'
+UNREAD = 'config.xml could not be read'     # settings()'s problem: what is listed is not known
 EVE = '/var/log/suricata/eve.json'
 STATE_DIR = '/var/db/os-blocklists/ja4'
 STATUS = os.path.join(STATE_DIR, 'status.json')
@@ -237,9 +241,9 @@ def settings():
     """(the fingerprints listed, what is wrong with the IDS's TLS log for this, entries not read,
     whether Block Lists is on)."""
     try:
-        root = ET.parse(CONFIG).getroot()
+        root = config_xml.root(CONFIG)
     except (OSError, ET.ParseError):
-        return [], 'config.xml could not be read', [], False
+        return [], UNREAD, [], False
     listed, bad = [], []
     if (root.findtext('OPNsense/BlockLists/general/enabled') or '1') != '1':
         return [], None, [], False
@@ -402,8 +406,11 @@ class Watch:
         except OSError:
             m = None
         if m != self.config_mtime:
+            read = settings()
+            if read[1] == UNREAD and self.config_mtime is not None:
+                return      # what was read last stands, and it is asked again at the next reading
             self.config_mtime = m
-            self.listed, self.problem, self.bad, self.on = settings()
+            self.listed, self.problem, self.bad, self.on = read
 
     def once(self):
         self.reload()
@@ -411,6 +418,8 @@ class Watch:
         listed = self.listed
         before = set(st.get('listed', []))
         summary = {'run': int(time.time()), 'listed': len(listed), 'read': 0, 'matched': 0, 'cut': 0}
+        if self.problem == UNREAD:
+            return summary      # nothing cut, and nothing forgotten: the log's place, what was looked for in it
         if not listed:
             st['listed'] = []
             return summary
