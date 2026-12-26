@@ -53,7 +53,8 @@ Every policy the handler gives carries the stamp, and a rebuild is done only whe
 one (their ids begin with POLICY_PREFIX).
 
 FETCHING: https://dsi.ut-capitole.fr/blacklists/download/<archive>.tar.gz over HTTPS with the server's
-certificate checked - a redirect followed only to HTTPS on the same host (SameHost), and each download
+certificate checked - a redirect followed only over HTTPS to a server of UT1's own domain (AtUT1): since
+December 2026 it answers with one to heimdall2.ut-capitole.fr, another server of its own - and each download
 ended at DEADLINE whatever the server does (bounded()) - with If-Modified-Since and If-None-Match where a
 copy is kept: UT1 answers 304 when
 it has not changed, which costs nothing and changes nothing here. Malware and phishing are one archive at
@@ -118,6 +119,7 @@ CORE_LOCK = '/tmp/unbound-download_blocklists.tmp'      # blocklists.py's lock, 
 TAIL = 4 << 20                  # bytes of dnsbl.json's end read first: its "config", the policies, is last
 CONFIGCTL = '/usr/local/sbin/configctl'
 DOWNLOAD = 'https://dsi.ut-capitole.fr/blacklists/download/'
+UT1_DOMAIN = 'ut-capitole.fr'       # its own: the downloads are moved from one of its servers to another
 CATALOGUE_URL = DOWNLOAD + 'global_usage'
 TAG = 'blocklists'
 AGENT = 'os-blocklists'
@@ -333,13 +335,23 @@ def why_not(cid, entry):
     return None
 
 
-class SameHost(urllib.request.HTTPRedirectHandler):
-    """Redirects followed only to HTTPS on the host asked, so what is fetched is still fetched over HTTPS
-    with the server's certificate checked, from UT1: one elsewhere, or to plain HTTP, fails the download."""
+def of_ut1(url):
+    """Whether url is of a server of UT1's: over HTTPS, on its standard port, under the university's domain."""
+    try:
+        parts = urllib.parse.urlsplit(url)
+        host, port = parts.hostname or '', parts.port
+    except ValueError:
+        return False
+    return parts.scheme == 'https' and port in (None, 443) and (host == UT1_DOMAIN or host.endswith('.' + UT1_DOMAIN))
+
+
+class AtUT1(urllib.request.HTTPRedirectHandler):
+    """Redirects followed only to a server of UT1's own (of_ut1()), so what is fetched is still fetched over
+    HTTPS with the server's certificate checked, from UT1, whichever of its servers has the files: one
+    elsewhere, or to plain HTTP, fails the download."""
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
-        old, new = urllib.parse.urlsplit(req.full_url), urllib.parse.urlsplit(newurl)
-        if new.scheme != 'https' or (new.hostname or '') != (old.hostname or '') or new.port != old.port:
+        if not of_ut1(newurl):
             try:
                 fp.close()
             except Exception:       # noqa: BLE001 - the answer is dropped either way
@@ -349,7 +361,7 @@ class SameHost(urllib.request.HTTPRedirectHandler):
 
 
 # certificates checked as urllib checks them by default (the system's store), redirects as above
-OPENER = urllib.request.build_opener(SameHost)
+OPENER = urllib.request.build_opener(AtUT1)
 URLOPEN = OPENER.open
 
 
