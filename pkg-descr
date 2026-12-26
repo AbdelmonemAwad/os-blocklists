@@ -10,6 +10,28 @@ address are cut, and on a Sophos XGS taken out of the coprocessor.
 Plugin Changelog
 ================
 
+1.0.7
+
+* Web categories are fetched again: UT1's server answers every download
+  with a redirect to another server of the same university, and 1.0.6
+  refused it, so no category was fetched or renewed (#37). A redirect is
+  followed over HTTPS to a server under ut-capitole.fr, and nowhere else
+* IPS drops: an address with a connection open to the web GUI or SSH is
+  never blocked, also at a moment when pf's connections cannot be read
+  (#35)
+* A save of the configuration is no longer read as a feature switched
+  off: config.xml is read under OPNsense's lock (#36)
+* The page says on each tab what the self-check switched off
+* The self-check: what it cannot look at for a while switches nothing
+  off any more, as a library away in the middle of an update, a program
+  that did not end in time or no free memory; after three hours of that
+  it has failed
+* The self-check: after an update of OPNsense it looks once before the
+  reboot, and again when the update is over; two plugins looking in the
+  same minute no longer take each other for an update
+* Comments only: how a release is signed, said in the code's own terms
+  in self-update.py
+
 1.0.6
 
 * A self-check at boot, after every update of OPNsense or of the plugin,
@@ -56,7 +78,7 @@ Plugin Changelog
 
 1.0.2
 
-* an update installed only as its owner signed it: the release's
+* an update installed only as signed: the release's
   manifest checked with the release key this plugin carries, and the
   archive's SHA-256 and size the signed ones
 * the latest release's signature read by the tag its manifest names,
