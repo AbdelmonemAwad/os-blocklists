@@ -10,6 +10,10 @@ address are cut, and on a Sophos XGS taken out of the coprocessor.
 Plugin Changelog
 ================
 
+1.0.8
+
+* Apply says what pf did not take, and held-off categories keep up
+
 1.0.7
 
 * Web categories are fetched again: UT1's server answers every download
