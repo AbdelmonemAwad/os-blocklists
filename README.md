@@ -36,7 +36,10 @@
 
 Block lists in one place: addresses, DNS names, UT1's web categories - for every client, and since 2026-11-19 by user, for the users User Identity (os-useridentity) names - countries and JA4 fingerprints of TLS clients, gathered into one page - and on a Sophos XGS a cut connection dropped on the coprocessor at once where os-xgs-npu's "Cut in hardware" is on and outbound is blocked too, and else taken out of it with its state (the coprocessor holds no address list of its own to block by - os-xgs-npu's hardware-drop research, issue 519).
 
-> **1.0.6, the latest release (2026-12-20):** a self-check at boot, after every update of OPNsense or
+> **1.0.8, the latest release (2026-12-28):** Apply says what pf did not take, web categories the self-check
+> held off come back as they are chosen, and an install is laid down whole or not at all.
+>
+> **1.0.6 (2026-12-20) and 1.0.7 (2026-12-26):** a self-check at boot, after every update of OPNsense or
 > of the plugin, and every hour while a part is off, which switches off only the part whose assumption
 > about OPNsense broke - the block rules, the IPS drops or the web categories (see
 > [Self-check](#self-check)); a rules hook that fails no longer stops the
