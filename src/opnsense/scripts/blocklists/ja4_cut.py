@@ -448,8 +448,11 @@ class Watch:
         if not matched:
             return summary
         try:
-            text = subprocess.run([PFCTL, '-ss', '-vv'], capture_output=True, text=True, timeout=120).stdout
+            r = subprocess.run([PFCTL, '-ss', '-vv'], capture_output=True, text=True, timeout=120)
+            text = r.stdout if r.returncode == 0 else None
         except (OSError, subprocess.SubprocessError):
+            text = None
+        if text is None:
             summary['error'] = 'pfctl -ss could not be read'
             log(f"{len(matched)} connection{'' if len(matched) == 1 else 's'} with a listed fingerprint "
                 "not cut: pfctl -ss could not be read")

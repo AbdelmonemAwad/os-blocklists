@@ -255,9 +255,9 @@ class BaseBlocklistHandler:
 '''
 
 
-def package(tmp, name, base=True, policy_key='', unpack='domain, policy, cnf', record=None):
+def package(tmp, name, base=True, policy_key='', unpack='domain, policy, cnf', record='/nonexistent/selfcheck.json'):
     """A stand-in package folder holding blocklists/ - the package and the plugin's handler beside it, the
-    handler reading the self-check's record at `record` where given."""
+    handler reading the self-check's record at `record`, none by default: this machine's own is not read."""
     folder = os.path.join(tmp, name)
     os.makedirs(os.path.join(folder, 'blocklists'), exist_ok=True)
     write(os.path.join(folder, 'blocklists', '__init__.py'),
@@ -797,6 +797,17 @@ def test_parts(tmp):
     check(selfcheck.in_use() == {'rules': False, 'ids': False, 'categories': True},
           'in_use: off, the IPS drops not blocked, a policy by user applied: %r' % (selfcheck.in_use(),))
     os.unlink(categories.ACTIVE)
+    # chosen while the self-check has them off: not fetched, so none applied - in use all the same
+    chosen, kept = os.path.join(tmp, 'config-chosen.xml'), categories.CONFIG
+    categories.CONFIG = chosen
+    for enabled, uses in (('1', True), ('0', False)):
+        write(chosen, '<opnsense><OPNsense><BlockLists><general><enabled>%s</enabled><categories>games</categories></general>'
+                      '</BlockLists></OPNsense></opnsense>' % enabled)
+        check(selfcheck.in_use()['categories'] is uses, 'in_use: a web category chosen and none applied yet, Block Lists %s: %s'
+              % ('on' if uses else 'off', uses))
+    write(chosen, '<opnsense>')
+    check(selfcheck.in_use()['categories'] is False, 'in_use: no category applied, config.xml not read - as before, not in use')
+    categories.CONFIG = kept
     write(config, '<opnsense><OPNsense><BlockLists><general><enabled>1</enabled><ids>1</ids></general></BlockLists>'
                   '<IDS><general><enabled>1</enabled><mode>netmap</mode></general></IDS></OPNsense></opnsense>')
     put_record({'ids': {'since': 1, 'checks': ['ids-states']}})
@@ -1344,7 +1355,7 @@ def test_wiring():
     check('/usr/sbin/daemon -f "${S}" --after update --wait' in update and update.startswith('#!/bin/sh'),
           'update hook: the check detached after an update of OPNsense, waiting for it to end')
     install = text('install', 'install.sh')
-    copy = install.find('cp -R "${HERE}/src/" /usr/local/')
+    copy = install.find('sh "${HERE}/install/copy-files.sh" "${HERE}/src" /usr/local/')
     old = install.find('rm -f /usr/local/etc/rc.syshook.d/start/50-blocklists /usr/local/etc/rc.syshook.d/update/50-blocklists \\\n'
                        '    /usr/local/opnsense/scripts/blocklists/selfcheck.php\n')
     check(copy != -1 and old > copy, "install.sh: the self-check's files of the releases before the kit taken away, after the copy")

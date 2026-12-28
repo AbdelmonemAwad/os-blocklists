@@ -59,6 +59,9 @@ $owned = [PREFIX . 'countries' => true];
 foreach (array_keys($feeds) as $id) {
     $owned[PREFIX . $id] = true;
 }
+/* config.xml kept from now until it is saved, as OPNsense's own pages keep it: a change another page saves
+   meanwhile waits, and is not written over with what was read before it */
+Config::getInstance()->lock();
 $settings = new BlockLists();
 $on = (string)$settings->general->enabled === '1';
 $refresh = (string)$settings->general->refresh;
@@ -105,7 +108,10 @@ if ($on) {
 }
 
 $model = new Alias();
-$text = file_get_contents('/conf/config.xml');
+/* the text of the configuration the model was read from, for what else names an alias. OPNsense has it whole: its
+   reader waits for a save under way. Read from the file here, a save under way would give an empty text, in which
+   no rule of the owner's names an alias: it would be removed, not switched off */
+$text = (string)Config::getInstance();
 
 foreach (iterator_to_array($model->aliases->alias->iterateItems()) as $uuid => $alias) {
     $name = (string)$alias->name;

@@ -34,9 +34,10 @@ os-xgs-npu, or the cut or Block Lists turned off - so a list watched again start
 what it names, as its first run did. So it is while the self-check has the block rules switched off
 (selfcheck.py, safemode.py): nothing blocks a listed address then, so nothing is cut or dropped for one, and
 what was dropped on the coprocessor is handed back. Until 2026-10-29 it was kept, and a connection opened while the
-list was off was compared with it, found old, and never cut. It is written only when the table
-changed - a list of 15,000 entries was rewritten every minute, a third of a megabyte each time - and
-by one run at a time: the page's Apply and the minute's run wrote the same files.
+list was off was compared with it, found old, and never cut. Nor is a new entry kept whose open
+connections could not be looked for, pfctl not answering: it is new at the next run too. It is written
+only when the table changed - a list of 15,000 entries was rewritten every minute, a third of a megabyte
+each time - and by one run at a time: the page's Apply and the minute's run wrote the same files.
 
 Cut in hardware too (2026-11-16): where os-xgs-npu is installed, its hwdrop.drop_addresses() is
 called before the pf states are killed, once a run with every list's new entries, as its own
@@ -388,6 +389,15 @@ def state_addresses(line):
     return out
 
 
+def pf_states():
+    """`pfctl -ss -vv`, or None where it could not be read to its end."""
+    try:
+        r = subprocess.run([PFCTL, '-ss', '-vv'], capture_output=True, text=True, timeout=120)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return r.stdout if r.returncode == 0 else None
+
+
 def states(text):
     """[(id, [addresses])] from `pfctl -ss -vv`."""
     out, addrs = [], None
@@ -462,17 +472,16 @@ def run():
         added[name], current[name] = new, now
         summary['lists'][name] = {'entries': len(now), 'added': len(new), 'cut': 0}
 
+    unread = False          # pf's states, where new entries had to be looked for in them
     if any(added.values()):
         # on the coprocessor first, once for every list's new entries, where os-xgs-npu is installed and
         # outbound is blocked too
         dropped = drop_in_hardware(set().union(*added.values())) if outbound_blocked() else None
         if dropped is not None:
             summary['dropped'] = dropped
-        try:
-            text = subprocess.run([PFCTL, '-ss', '-vv'], capture_output=True, text=True, timeout=120).stdout
-        except (OSError, subprocess.SubprocessError):
-            text = ''
-        all_states = states(text)
+        text = pf_states()
+        unread = text is None
+        all_states = states(text or '')
         killed = set()
         for name, new in added.items():
             if not new:
@@ -504,6 +513,10 @@ def run():
             summary['released'] = released
         if released != UNKNOWN:
             pending = set()
+    if unread and 'dropped' in summary:
+        # dropped on the coprocessor, and left out of what is kept below: handed back at a later run if no
+        # list holds them then
+        pending |= set().union(*added.values())
     if pending:
         save(PENDING, sorted(pending))
     elif os.path.exists(PENDING):
@@ -514,11 +527,17 @@ def run():
 
     for name in added:
         # what was compared, not a second reading: an entry added since is new at the next run; and
-        # written only when it is not what was kept already
-        if current[name] != kept[name]:
-            save(snapshot_path(name), sorted(current[name]))
+        # written only when it is not what was kept already. A new entry whose open connections could not be
+        # looked for is left out: written now, they would never be cut
+        seen = current[name] - added[name] if unread else current[name]
+        if seen != kept[name]:
+            save(snapshot_path(name), sorted(seen))
         info = summary['lists'][name]
-        if info.get('added') or info.get('cut'):
+        if unread and added[name]:
+            info['error'] = 'the open connections could not be read, tried again at the next run'
+            log(f"{name}: {info['added']} new entr{'y' if info['added'] == 1 else 'ies'} of {info['entries']}, "
+                f"nothing cut: {info['error']}")
+        elif info.get('added') or info.get('cut'):
             log(f"{name}: {info['added']} new entr{'y' if info['added'] == 1 else 'ies'} of {info['entries']}, "
                 f"{info['cut']} open connection{'' if info['cut'] == 1 else 's'} cut")
     if read:

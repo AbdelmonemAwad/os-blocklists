@@ -111,7 +111,8 @@
          */
         function draw(data) {
             const $cards = $('#bl-cards').empty();
-            if (!data || data.error) {
+            /* a request that failed hands over an empty object, not an error */
+            if (!data || data.error || !data.lists) {
                 $cards.append(card('bad', 'fa-ban', "{{ lang._('Block Lists') }}", "{{ lang._('Status could not be read.') }}", ''));
                 return;
             }
@@ -477,9 +478,11 @@
                 $(document.getElementById('blocklists.general.threatfox_key')).val('');
                 ajaxCall('/api/blocklists/service/apply', {}, function (data) {
                     done();
+                    const ok = data && data.status === 'ok';
                     const lines = (data && data.changes ? data.changes : []).concat(data && data.errors ? data.errors : []);
-                    $('#bl-result').attr('class', data && data.status === 'ok' ? 'text-muted' : 'alert alert-danger')
-                        .text(plain(lines.length ? lines.join(' · ') : "{{ lang._('Nothing to change.') }}")).show();
+                    $('#bl-result').attr('class', ok ? 'text-muted' : 'alert alert-danger')
+                        .text(plain(lines.length ? lines.join(' · ') : (ok ? "{{ lang._('Nothing to change.') }}" :
+                            "{{ lang._('The settings could not be applied.') }}"))).show();
                     refresh();
                     $('#grid-lists').bootgrid('reload');
                 });

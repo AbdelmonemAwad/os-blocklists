@@ -20,7 +20,8 @@ the line naming them or at their places, zipped or not; an empty or broken file,
 a download that breaks off or is too large, keeping the last good list; the key unset, the list not
 chosen, its alias not there; abuse.ch's pace - the whole export once a day and no more than twice begun
 in a UTC day, the recent additions as often as "Fetch the lists" says, a refused key not sent again
-for a day unless Apply; pf's table filled from stdin, and filled again after a reboot without a fetch;
+for a day unless Apply, and all of it for a run that ended in a download, a disk with no room left and a
+clock that was wrong; pf's table filled from stdin, and filled again after a reboot without a fetch;
 and the Auth-Key, which goes to abuse.ch in the address and nowhere else - never in an answer, a file
 or the system log. The configuration around it: the catalogue's entry, the model's field and its mask,
 the form, the cron entry, configd's action and the page's Apply.
@@ -268,6 +269,7 @@ def at(*when):
 
 T0 = at(2026, 11, 17, 9, 58)
 HOUR = 3600
+threatfox.clock.WRITTEN = T0 - 24 * HOUR    # the plugin installed the day before
 
 
 def said(line):
@@ -442,6 +444,111 @@ def test_pace():
     check(status()['full']['held'] == at(2026, 11, 18), '429 without Retry-After: held until 00:00 UTC')
     run(at(2026, 11, 17, 23, 55))
     check(net.files().count('full.csv.zip') == 1, '429: not before 00:00 UTC')
+
+    net, pf = fresh()
+    net.answers = {'full.csv.zip': http_error(429, str(10 * 24 * HOUR))}
+    for t in (T0, T0 + 300, T0 + 48 * HOUR - 300):
+        run(t)
+    early = net.files().count('full.csv.zip')
+    run(T0 + 48 * HOUR)
+    check((early, net.files().count('full.csv.zip')) == (1, 2), '429 with ten days: asked again after two, the longest it '
+          'is held: %d, %r' % (early, net.files()))
+
+
+class Ends(Answer):
+    """A download the run ends in: the firewall restarted, the script killed."""
+
+    def read(self, n=-1):
+        raise SystemExit('ended')
+
+
+def test_remembered():
+    """what was asked of abuse.ch, kept through a run that ended in it, a disk with no room and a clock that was wrong"""
+    net, pf = fresh()
+    net.answers = {'full.csv.zip': lambda url: Ends(b''), 'recent.csv': RECENT.encode()}
+
+    def ends(now):
+        try:
+            run(now)
+            return False
+        except SystemExit:
+            return True
+
+    check(ends(T0) and status()['full'].get('tries') == 1 and status()['full'].get('tried') == T0,
+          'a run that ended in the download: kept that it was begun: %r' % status().get('full'))
+    run(T0 + 300)
+    check(net.files() == ['full.csv.zip', 'recent.csv'], 'five minutes on: not asked again: %r' % net.files())
+    check('the whole export not fetched at 2026-11-17 09:58 UTC: the download did not end' in status()['message'],
+          'said on the page: ' + status()['message'])
+    check(ends(T0 + 2 * HOUR), 'two hours on: the second of the day, ended too')
+    for t in (T0 + 4 * HOUR, T0 + 13 * HOUR):
+        run(t)
+    check(net.files().count('full.csv.zip') == 2, 'no third one begun in the UTC day: %r' % net.files())
+
+    # no room on the disk: nothing written, so nothing sent; the list kept here is put into pf all the same
+    write = threatfox.write
+
+    def no_room(*paths):
+        def refuse(path, text):
+            if not paths or path in paths:
+                raise OSError(28, 'No space left on device')
+            write(path, text)
+        return refuse
+
+    net, pf = fresh()
+    net.answers = {'full.csv.zip': zipped(SAMPLE), 'recent.csv': RECENT.encode()}
+    run(T0)
+    pf.table = None
+    LOGS.clear()
+    threatfox.write = no_room()
+    try:
+        for t in (T0 + 24 * HOUR, T0 + 24 * HOUR + 300):
+            try:
+                run(t)
+            except OSError:
+                pass        # its own record: main() says it
+    finally:
+        threatfox.write = write
+    check(len(net.asked) == 1 and table(pf) == SAMPLE_SET, 'no room on the disk: nothing sent, the list kept here in pf: %r'
+          % net.files())
+    check(any('nothing sent' in line and 'No space left on device' in line for line in LOGS), 'said in the system log: %r' % LOGS)
+    # room for the record and none for the list: the export asked for at its pace, the list before it kept
+    net.answers['full.csv.zip'] = zipped(NEXT)
+    threatfox.write = no_room(*threatfox.LISTS.values())
+    try:
+        for t in (T0 + 24 * HOUR, T0 + 24 * HOUR + 300, T0 + 25 * HOUR, T0 + 26 * HOUR, T0 + 28 * HOUR, T0 + 30 * HOUR):
+            run(t)
+    finally:
+        threatfox.write = write
+    check(net.files().count('full.csv.zip') == 3 and threatfox.read_list(threatfox.LISTS['full']) == SAMPLE_SET
+          and table(pf) == SAMPLE_SET, 'no room for the list: the whole export twice in the day, the list before it kept: %r'
+          % net.files())
+    check('No space left on device' in status()['full']['error'] and status()['message'].endswith('the list is kept'),
+          'and said: ' + status()['message'])
+
+    # a clock years ahead at the boot, until it is set: what was asked then is taken for asked now, and asked again
+    # at its pace from here, whatever abuse.ch answered; a clock years behind changes nothing
+    years = 10 * 365 * 24 * HOUR
+    for what, answer, runs in (('fetched', zipped(SAMPLE), 1), ('HTTP 429', http_error(429), 1), ('HTTP 401', http_error(401), 1),
+                               ('no export, twice', b'no archive', 2)):
+        net, pf = fresh()
+        net.answers = {'full.csv.zip': answer, 'recent.csv': b''}
+        for i in range(runs):
+            run(T0 + years + i * 2 * HOUR)
+        net.asked.clear()
+        net.answers['full.csv.zip'] = zipped(SAMPLE)
+        run(T0)
+        at_once, said = net.files(), status()['message']
+        run(T0 + 24 * HOUR)
+        check('full.csv.zip' not in at_once and net.files().count('full.csv.zip') == 1 and table(pf) == SAMPLE_SET,
+              'a clock years ahead (%s), then set: the whole export asked again a day on: %r, %r' % (what, at_once, net.files()))
+        check('2036' not in said, 'and no time of that clock on the page: ' + said)
+    net, pf = fresh()
+    net.answers = {'full.csv.zip': zipped(SAMPLE), 'recent.csv': RECENT.encode()}
+    for t in (T0, T0 - years, T0 + 23 * HOUR):
+        run(t)
+    check(net.files().count('full.csv.zip') == 1, 'a clock years behind, then set: the whole export not asked before its time: %r'
+          % net.files())
 
 
 def test_refused():
@@ -672,6 +779,7 @@ def main():
     try:
         test_reading()
         test_pace()
+        test_remembered()
         test_refused()
         test_kept()
         test_not_ready()

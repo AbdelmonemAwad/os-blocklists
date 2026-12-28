@@ -16,8 +16,10 @@
  * and the removers' own step (install/uninstall.sh, pkg/post-deinstall.sh) takes it out of config.xml,
  * run as they run it - its text taken from each - or, with a config.xml where a rule of the owner's names
  * it, switches it off; and each remover's next line empties its table either way (the review of
- * 2026-11-19), run with pfctl stood in for. OPNsense's classes are stood in for by a
- * script/load_phalcon.php of this test's own on the include path; no OPNsense needed:
+ * 2026-11-19), run with pfctl stood in for. What names an alias is looked for in the configuration
+ * OPNsense holds, not in config.xml, which a save empties before it writes it: no such file is given
+ * here. OPNsense's classes are stood in for by a script/load_phalcon.php of this test's own on the
+ * include path; no OPNsense needed:
  *
  *   php tools/test-ids.php
  */
@@ -48,6 +50,17 @@ namespace OPNsense\Core {
         public static function getInstance()
         {
             return self::$me ??= new Config();
+        }
+
+        public function lock()
+        {
+            echo "STUB locked\n";
+        }
+
+        /* the configuration as OPNsense holds it, config.xml's text */
+        public function __toString()
+        {
+            return (string)getenv('BLOCKLISTS_TEST_CONFIG');
         }
 
         public function save()
@@ -114,6 +127,7 @@ namespace OPNsense\Firewall {
 
         public function __construct()
         {
+            echo "STUB read\n";
             $this->aliases = (object)['alias' => new StubItems()];
             foreach (json_decode(getenv('BLOCKLISTS_TEST_ALIASES'), true) as $uuid => $alias) {
                 $this->aliases->alias->items[$uuid] = (object)$alias;
@@ -146,8 +160,9 @@ namespace OPNsense\Firewall {
 STUB);
 
 /* a script run as configd or a remover runs it: [the aliases it saved by name, or null; all it printed] */
-function run_php($stub, $script, $settings, $aliases)
+function run_php($stub, $script, $settings, $aliases, $config = '')
 {
+    putenv('BLOCKLISTS_TEST_CONFIG=' . $config);
     putenv('BLOCKLISTS_TEST_SETTINGS=' . json_encode($settings));
     putenv('BLOCKLISTS_TEST_ALIASES=' . json_encode((object)$aliases));
     $out = [];
@@ -182,6 +197,16 @@ check(is_array($aliases) && !isset($aliases['blocklists_ids']) && strpos($printe
     'off: its alias removed');
 [$aliases, $printed] = run_php($stub, $apply, ['enabled' => '0'] + $settings, $there);
 check(is_array($aliases) && !isset($aliases['blocklists_ids']), 'Block Lists off: removed too');
+$entry = '<alias uuid="u-ids"><name>blocklists_ids</name><type>external</type></alias>';
+$xml = function ($rules) use ($entry) {
+    return "<opnsense>$rules<OPNsense><Firewall><Alias><aliases>$entry</aliases></Alias></Firewall></OPNsense></opnsense>";
+};
+$named = '<filter><rule><source><address>blocklists_ids</address></source></rule></filter>';
+[$aliases, $printed] = run_php($stub, $apply, ['ids' => '0'] + $settings, $there, $xml($named));
+check(($aliases['blocklists_ids']['enabled'] ?? '') === '0' && strpos($printed, 'switched off, not removed') !== false,
+    'off, a rule naming it in the configuration OPNsense holds: its alias switched off, kept');
+[$aliases, $printed] = run_php($stub, $apply, ['ids' => '0'] + $settings, $there, $xml(''));
+check(is_array($aliases) && !isset($aliases['blocklists_ids']), 'off, only its own entry naming it: removed');
 [$aliases, $printed] = run_php($stub, $apply, ['feeds' => 'feodo,ids', 'ids' => '0'] + $settings, []);
 check(is_array($aliases) && !isset($aliases['blocklists_ids']), 'ids written into the feeds by hand: no alias of it made');
 
@@ -199,29 +224,26 @@ foreach (['install/uninstall.sh', 'pkg/post-deinstall.sh'] as $remover) {
     check(is_array($aliases) && !isset($aliases['blocklists_ids']) && isset($aliases['blocklists_feodo'])
         && isset($aliases['my_list']) && strpos($printed, 'STUB saved') !== false,
         "$remover: the IPS drops' alias taken out and config.xml saved; the other aliases left: " . json_encode(array_keys($aliases ?? [])));
+    $order = array_values(preg_replace('/^(STUB \w+).*/', '$1', preg_grep('/^STUB /', explode("\n", $printed))));
+    $said = "$remover: config.xml kept from before it is read until it is saved: " . json_encode($order);
+    check($order === ['STUB locked', 'STUB read', 'STUB serialized', 'STUB saved'], $said);
     [$aliases, $printed] = run_php($stub, $script, [], $others);
     check($aliases === null && strpos($printed, 'STUB saved') === false, "$remover: no such alias - nothing saved");
 
     /* with a config.xml, as on a firewall: where a rule of the owner's names the alias, or its uuid, it is
        switched off and kept; where only its own entry names it, taken out */
-    $config = $stub . '/config.xml';
-    $code = file_get_contents($script);
-    check(substr_count($code, '"/conf/config.xml"') === 1, "$remover: its step reads /conf/config.xml");
-    file_put_contents($script, str_replace('"/conf/config.xml"', var_export($config, true), $code));
-    $entry = '<alias uuid="u-ids"><name>blocklists_ids</name><type>external</type></alias>';
+    check(strpos(file_get_contents($script), '/conf/config.xml') === false, "$remover: its step does not read config.xml itself");
     foreach ([
         'a rule naming it' => ['<filter><rule><source><address>blocklists_ids</address></source></rule></filter>', '0'],
         'a rule naming its uuid' => ['<filter><rule><source><network>u-ids</network></source></rule></filter>', '0'],
         'only its own entry' => ['', null],
     ] as $case => [$rules, $enabled]) {
-        file_put_contents($config, "<opnsense>$rules<OPNsense><Firewall><Alias><aliases>$entry</aliases></Alias></Firewall></OPNsense></opnsense>\n");
-        [$aliases, $printed] = run_php($stub, $script, [], $others + $there);
+        [$aliases, $printed] = run_php($stub, $script, [], $others + $there, $xml($rules));
         $ids = $aliases['blocklists_ids'] ?? null;
         check(is_array($aliases) && isset($aliases['blocklists_feodo']) && strpos($printed, 'STUB saved') !== false
             && ($enabled === null ? $ids === null : ($ids['enabled'] ?? '') === $enabled),
             "$remover, config.xml with $case: " . ($enabled === null ? 'taken out' : 'switched off, kept') . ': ' . json_encode($ids));
     }
-    unlink($config);
 
     /* then the table emptied, whatever the step did: the remover's own line, run with pfctl stood in for */
     $line = "/sbin/pfctl -t blocklists_ids -T flush > /dev/null 2>&1 || true";

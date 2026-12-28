@@ -8,7 +8,7 @@
 # with this file or any part of it as its input. Each such work keeps these lines and the
 # BSD-2-Clause licence text, as the licence's first condition requires. Removing, shortening or
 # rewording these lines, or presenting such a work without them, infringes the author's copyright.
-"""The web policies by user (top-04, 2026-11-19): who each policy holds now, from what os-useridentity
+"""The web policies by user: who each policy holds now, from what os-useridentity
 publishes - for Unbound's blocklist (categories.py and its handler) and for the cut by server name
 (sni_cut.py) - and, run, what the page's grid shows of them.
 

@@ -200,7 +200,17 @@
    "section": "classes"
   },
   {
+   "entry": "OPNsense\\Core\\Config::__toString",
+   "part": null,
+   "section": "classes"
+  },
+  {
    "entry": "OPNsense\\Core\\Config::getInstance",
+   "part": null,
+   "section": "classes"
+  },
+  {
+   "entry": "OPNsense\\Core\\Config::lock",
    "part": null,
    "section": "classes"
   },
@@ -293,6 +303,13 @@
    "entry": "OPNsense/Filter",
    "part": null,
    "section": "templates"
+  },
+  {
+   "entry": "/usr/local/etc/inc/filter.inc: unlink('/tmp/rules.debug.error');",
+   "part": null,
+   "path": "/usr/local/etc/inc/filter.inc",
+   "section": "texts",
+   "text": "unlink('/tmp/rules.debug.error');"
   },
   {
    "entry": "/usr/local/opnsense/scripts/unbound/blocklists/__init__.py: class BaseBlocklistHandler:",

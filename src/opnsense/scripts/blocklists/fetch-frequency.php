@@ -51,6 +51,9 @@ $log = function ($line) {
 
 try {
     $feeds = json_decode((string)@file_get_contents(__DIR__ . '/feeds.json'), true);
+    /* config.xml kept until it is saved or this ends, as OPNsense's own pages keep it: a change a page saves
+       meanwhile waits, and is not written over with what was read before it */
+    Config::getInstance()->lock();
     $refresh = (string)(new BlockLists())->general->refresh;
     $model = new Alias();
     blocklists_write_frequency($model, $feeds, $refresh, $log, function () use ($model) {

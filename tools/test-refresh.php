@@ -257,7 +257,7 @@ foreach (['pkg/post-install.sh', 'install/install.sh'] as $installer) {
             && strpos($line, 'chmod') === false && strpos($line, '[ -x') === false) {
             $run = $i;
         }
-        if ($reload === null && preg_match('/configctl filter reload/', $line)) {
+        if ($reload === null && preg_match('/configctl (-w \d+ )?filter reload/', $line)) {
             $reload = $i;
         }
         check(!preg_match('#blocklists/apply\.php(\s|$)#', $line) || strpos($line, 'chmod') !== false,
@@ -289,6 +289,11 @@ namespace OPNsense\Core {
             return self::$me ??= new Config();
         }
 
+        public function lock()
+        {
+            echo "STUB locked\n";
+        }
+
         public function save()
         {
             echo "STUB saved\n";
@@ -303,6 +308,7 @@ namespace OPNsense\BlockLists {
 
         public function __construct()
         {
+            echo "STUB read\n";
             $this->general = (object)['refresh' => getenv('BLOCKLISTS_TEST_REFRESH')];
         }
     }
@@ -330,6 +336,7 @@ namespace OPNsense\Firewall {
             if (getenv('BLOCKLISTS_TEST_FAIL')) {
                 throw new \RuntimeException('the model could not be read');
             }
+            echo "STUB read\n";
             $this->aliases = (object)['alias' => new StubItems()];
             foreach (json_decode(getenv('BLOCKLISTS_TEST_ALIASES'), true) as $alias) {
                 $this->aliases->alias->items[] = (object)$alias;
@@ -369,12 +376,17 @@ check($rc === 0 && in_array('Block Lists: blocklists_feodo: fetched every 2 hour
     . 'said: ' . implode(' | ', $out));
 check(is_array($written) && $written === $others, 'fetch-frequency.php run: what it saved is the old aliases with feodo\'s '
     . 'and CINS Army\'s updatefreq only');
+$order = array_values(preg_replace('/^(STUB \w+).*/', '$1', preg_grep('/^STUB /', $out)));
+check($order === ['STUB locked', 'STUB read', 'STUB read', 'STUB serialized', 'STUB saved'], 'fetch-frequency.php '
+    . 'run: config.xml kept from before it is read until it is saved, so a change another page saves meanwhile is not '
+    . 'lost: ' . json_encode($order));
 [$rc, $out] = run_script($script, $stub, $given, 'h24');
 check($rc === 0 && in_array('Block Lists: blocklists_spamhaus_drop: fetched every 24 hours now (updatefreq 1, was 1)', $out, true) === false
     && in_array('Block Lists: blocklists_cins_army: fetched every 24 hours now (updatefreq 1, was empty)', $out, true)
     && !in_array('Block Lists: blocklists_feodo: fetched every 24 hours now (updatefreq 1, was 1)', $out, true),
     'fetch-frequency.php run, Once a day: the setting read from the plugin\'s model - only CINS Army changes');
 [$rc, $out] = run_script($script, $stub, $given, 'h2', true);
+$out = array_values(preg_grep('/^STUB (locked|read)$/', $out, PREG_GREP_INVERT));
 check($rc === 0 && count($out) === 1 && $out[0] === 'Block Lists: fetch frequency not written: the model could not be read',
     'fetch-frequency.php run, the model failing: said, exit 0: ' . implode(' | ', $out));
 @unlink($stub . '/script/load_phalcon.php');

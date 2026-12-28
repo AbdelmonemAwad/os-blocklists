@@ -23,9 +23,10 @@ categories.py: an archive's <folder>/domains read by its name, a plain file and 
 member left unread and nothing written by an archive's own path; the conditional request (304: no
 rebuild of Unbound's blocklist), malware and phishing one download, adult never fetched though written
 into config.xml by hand, a failed download keeping the last good copy, a category no longer chosen or
-Block Lists off taken out, a rebuild that did not happen tried again; UT1's global_usage read, and its
-maintenance page not taken for it; the catalogue shipped; the page's rows; and what installs, runs and
-removes it.
+Block Lists off taken out, a rebuild that did not happen tried again; while the self-check has the web
+categories switched off, nothing fetched and Unbound asked for nothing, and ACTIVE still what is chosen;
+UT1's global_usage read, and its maintenance page not taken for it; the catalogue shipped; the page's rows;
+and what installs, runs and removes it.
 """
 import email.message
 import importlib
@@ -619,6 +620,35 @@ def run_tests(tmp):
           and open(os.path.join(state, 'gambling.domains')).read() == 'casino.example\nnew.example\n',
           'run: a changed copy - kept, and Unbound rebuilt once')
 
+    # a clock ten years ahead, until it is set: what was asked then is taken for asked now, and asked again at its
+    # pace from here; one years behind changes nothing
+    years = 10 * 365 * 86400
+    kept = open(categories.STATUS).read()
+    categories.clock.WRITTEN = t0
+    for what, then in (('asked before it', kept), ('first asked under it', json.dumps({'policies': {'changed': t0 + years}}))):
+        write(categories.STATUS, then)
+        categories.run(now=t0 + years)
+        server.requests.clear()
+        categories.run(now=t0 + 6 * 3600 + 304)
+        at_once, page = len(server.requests), categories.page(categories.settings())
+        categories.run(now=t0 + 8 * 3600 + 304)
+        check(at_once == 0 and sorted(r[0].rpartition('/')[2] for r in server.requests) == [
+            'gambling.tar.gz', 'global_usage', 'phishing.tar.gz'],
+            'run: a clock years ahead, then set, %s - each asked again two hours on: %d %r' % (what, at_once, server.requests))
+        check('1980-' not in json.dumps(page), 'run: %s - no time of that clock on the page: %r'
+              % (what, [row['state'] for row in page['rows'] if row['chosen']] + [page['users']['changed']]))
+    ahead = json.loads(kept)
+    ahead['catalogue'].update(checked=t0 + years, tried=t0 + years)
+    write(categories.STATUS, json.dumps(ahead))
+    categories.run(now=t0 + 6 * 3600 + 304)
+    check(json.load(open(categories.STATUS))['catalogue']['checked'] == t0 + 6 * 3600 + 304,
+          'run: a time put right written, though nothing else changed')
+    write(categories.STATUS, kept)
+    server.requests.clear()
+    categories.run(now=1000)
+    categories.run(now=t0 + 6 * 3600 + 304)
+    check(server.requests == [], 'run: a clock years behind, then set - nothing asked before its time: %r' % (server.requests,))
+
     # a failed download keeps the last good copy, and says so
     server.fail[categories.DOWNLOAD + 'gambling.tar.gz'] = 500
     out = categories.run(now=t0 + 8 * 3600 + 4)
@@ -968,7 +998,7 @@ def removal_tests(tmp):
                  % (log, inflight, holding, dnsbl, inflight),
         # configctl unbound dnsbl: leaves at once while skips says so (another update held its lock), else
         # rebuilds without the handler: no policy left
-        'configctl': '#!/bin/sh\necho "configctl $*" >> "%s"\nn=$(cat "%s" 2> /dev/null || echo 0)\n'
+        'configctl': '#!/bin/sh\n[ "$1" = -w ] && shift 2\necho "configctl $*" >> "%s"\nn=$(cat "%s" 2> /dev/null || echo 0)\n'
                      'if [ "$n" -gt 0 ]; then echo $((n - 1)) > "%s"; exit 0; fi\n: > "%s"\n' % (log, skips, skips, dnsbl),
     }
     for name, text in fakes.items():
@@ -987,8 +1017,8 @@ def removal_tests(tmp):
                            ('/var/unbound/data/dnsbl.json', dnsbl),
                            ('/usr/local/sbin/configctl', os.path.join(tmp, 'configctl'))):
             body = body.replace(real, fake.replace(os.sep, '/'))
-        if 'configctl unbound dnsbl' in body and os.path.join(tmp, 'configctl').replace(os.sep, '/') not in body:
-            body = body.replace('configctl unbound dnsbl', os.path.join(tmp, 'configctl').replace(os.sep, '/') + ' unbound dnsbl')
+        if os.path.join(tmp, 'configctl').replace(os.sep, '/') not in body:
+            body = body.replace(' configctl ', ' ' + os.path.join(tmp, 'configctl').replace(os.sep, '/') + ' ')
         return body
 
     for script in ('install/uninstall.sh', 'pkg/post-deinstall.sh'):
@@ -1083,6 +1113,127 @@ def quiet_tests(tmp):
     check(files() == before and server.requests == [],
           'quiet: once taken out, runs write nothing - no file made or changed - and contact no one: %r -> %r'
           % (before, files()))
+
+
+def held_off_tests(tmp):
+    """While the self-check has the web categories switched off (its record's "off"), through main() as cron
+    and the page's Apply run it: no one contacted, no file kept taken out, Unbound asked for nothing, and
+    ACTIVE made what is chosen now, of the files kept - so that the rebuild the self-check asks for when it
+    switches them on (--installed) gives Unbound that, once."""
+    from contextlib import redirect_stdout
+    state, record = os.path.join(tmp, 'state'), os.path.join(tmp, 'selfcheck.json')
+    categories.STATE_DIR = state
+    categories.STATUS = os.path.join(state, 'status.json')
+    categories.ACTIVE = os.path.join(state, 'unbound.json')
+    categories.CATALOGUE = os.path.join(state, 'catalogue.json')
+    categories.LOCK = os.path.join(state, 'lock')
+    categories.MARKER = os.path.join(state, 'rebuild')
+    categories.CONFIG = os.path.join(tmp, 'config.xml')
+    categories.DNSBL = os.path.join(tmp, 'dnsbl.json')
+    categories.CORE_LOCK = os.path.join(tmp, 'core.lock')
+    server = Server()
+    for cid in ('gambling', 'games', 'dating'):
+        server.put(cid + '.tar.gz', tar([(cid + '/domains', (cid + '.example\n').encode())]), 'Wed, 18 Nov 2026 21:50:17 GMT')
+    categories.URLOPEN = server
+    categories.say = lambda message: None
+    handler = load_handler(os.path.join(tmp, 'core'))
+    handler.ACTIVE, handler.DATA = categories.ACTIVE, state
+    categories.HANDLER = handler.__file__
+    rebuilt = []
+
+    def configctl(*args):
+        rebuilt.append(json.load(open(categories.ACTIVE)))
+        merged = merge([handler.UT1BlocklistHandler()])
+        with open(categories.DNSBL, 'w') as fh:
+            if merged['data']:
+                json.dump(merged, fh, separators=(',', ':'))
+        return types.SimpleNamespace(returncode=0, stdout='OK\n', stderr='')
+    categories.configctl = configctl
+    categories.core_busy = lambda: False
+
+    def config(cats, enabled='1', exceptions=''):
+        write(categories.CONFIG, CONFIG.format(enabled=enabled, categories=cats, exceptions=exceptions))
+
+    def main(*argv):
+        out = io.StringIO()
+        with redirect_stdout(out):
+            categories.main(list(argv))
+        return out.getvalue().strip()
+
+    def active():
+        given = json.load(open(categories.ACTIVE))
+        return sorted(given['categories']), given['exceptions'], sorted(given['files'])
+
+    def kept():
+        return sorted(name for name in os.listdir(state) if name.endswith('.domains'))
+
+    config('gambling,games')
+    main('--apply')
+    check(active() == (['gambling', 'games'], [], ['gambling', 'games']) and len(rebuilt) == 1,
+          'held off: before it - two categories applied: %r' % (active(),))
+    off = json.dumps({'message': categories.english([categories.SAFE_MODE])})
+    write(record, json.dumps({'off': {'categories': {'since': 1, 'checks': ['unbound-handler']}}}))
+    os.environ['SELFCHECK_RECORD'] = record
+    try:
+        server.requests[:], rebuilt[:] = [], []
+        # the catalogue due again
+        status = json.load(open(categories.STATUS))
+        status['catalogue'].update(checked=0, tried=0)
+        write(categories.STATUS, json.dumps(status))
+        # one taken out and one chosen anew while they are off, an exception added
+        config('gambling,dating', exceptions='safe.gambling.example')
+        said = main(), main('--apply')
+        check(active() == (['gambling'], ['safe.gambling.example'], ['gambling']),
+              'held off: the category taken out no longer in ACTIVE, one never fetched not in it, the exception: %r' % (active(),))
+        check(server.requests == [] and rebuilt == [] and kept() == ['gambling.domains', 'games.domains'],
+              'held off: no one contacted, at the page\'s Apply too, no rebuild, the files kept: %r %r' % (server.requests, kept()))
+        check(said == (off, off), 'held off: said by both runs: %r' % (said,))
+        status = json.load(open(categories.STATUS))
+        check(status['applied'] == ['gambling'] and sorted(status['archives']) == ['gambling', 'games']
+              and not status['reload'].get('pending'), 'held off: the last run\'s record - the category left, the files\' own kept')
+        page = categories.page(categories.settings())
+        check(page['message'] == [categories.SAFE_MODE] and not any(row['applied'] for row in page['rows']),
+              'held off: the page says that they are switched off, and none applied')
+        # chosen again: its file is still there
+        config('gambling,games')
+        main()
+        check(active()[0] == ['gambling', 'games'] and server.requests == [], 'held off: chosen again - its kept file applied')
+        # Block Lists off: nothing to apply; and on again
+        config('gambling,games', enabled='0')
+        main()
+        check(active() == ([], [], []), 'held off: Block Lists off - nothing left to apply: %r' % (active(),))
+        config('gambling')
+        main()
+        before = {name: os.stat(os.path.join(state, name)).st_mtime_ns for name in ('unbound.json', 'status.json')}
+        main()
+        check({name: os.stat(os.path.join(state, name)).st_mtime_ns for name in before} == before,
+              'held off: nothing changed - nothing written')
+        check('switched off by the self-check' in main('--installed') and rebuilt == [],
+              'held off: an install or an update asks for no rebuild')
+    finally:
+        os.environ['SELFCHECK_RECORD'] = ''
+    # switched on again: the self-check's rebuild, then the next run of cron's
+    main('--installed')
+    check([sorted(given['categories']) for given in rebuilt] == [['gambling']] and categories.written(categories.expected()),
+          'on again: Unbound given what is chosen now, not what was when they went off: %r' % (rebuilt,))
+    main()
+    check(len(rebuilt) == 1 and kept() == ['gambling.domains'],
+          'on again: the next run finds it done - no second rebuild - and takes the file no longer chosen away')
+    # the record is read once the lock is held: a run that waited for the self-check's own is a run as any
+    write(record, json.dumps({'off': {'categories': {'since': 1, 'checks': ['unbound-handler']}}}))
+    os.environ['SELFCHECK_RECORD'] = record
+    take = categories.take
+
+    def switched_on_meanwhile(lock, wait):
+        write(record, json.dumps({'off': {}}))
+        return take(lock, wait)
+    categories.take = switched_on_meanwhile
+    try:
+        config('gambling,games')
+        main('--apply')
+        check(server.asked('games.tar.gz') and len(rebuilt) == 2, 'on again while a run waits for the lock: it fetches and rebuilds')
+    finally:
+        categories.take, os.environ['SELFCHECK_RECORD'] = take, ''
 
 
 class Trickle:
@@ -1263,7 +1414,7 @@ def config_tests():
           'installers: the handler in place, Unbound rebuilt where categories are applied')
     for name in ('install/uninstall.sh', 'pkg/post-deinstall.sh'):
         text = open(os.path.join(ROOT, name), encoding='utf-8').read()
-        check('"' + categories.POLICY_PREFIX in text and 'configctl unbound dnsbl' in text
+        check('"' + categories.POLICY_PREFIX in text and re.search(r'configctl (-w \d+ )?unbound dnsbl', text)
               and '/usr/local/opnsense/scripts/unbound/blocklists/__pycache__/blocklists_ut1.' in text,
               '%s: the handler\'s compiled copy removed, Unbound rebuilt while it holds a policy of the plugin\'s '
               '(their ids all begin with the prefix)' % name)
@@ -1286,6 +1437,8 @@ def main():
         removal_tests(os.path.join(tmp, 'removal'))
         os.makedirs(os.path.join(tmp, 'quiet'))
         quiet_tests(os.path.join(tmp, 'quiet'))
+        os.makedirs(os.path.join(tmp, 'held'))
+        held_off_tests(os.path.join(tmp, 'held'))
         deadline_tests()
         catalogue_tests()
         config_tests()

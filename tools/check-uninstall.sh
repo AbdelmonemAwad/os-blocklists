@@ -82,7 +82,7 @@ for f in $(cd "${ROOT}" && find src -type f | sort); do
         esac
         if [ "$(dirname "${target}")" = "${UNBOUND}" ]; then
             for script in "${U}" "${P}"; do
-                rebuild=$(grep -nE '^[^#]*configctl unbound dnsbl' "${script}" | head -n1 | cut -d: -f1)
+                rebuild=$(grep -nE '^[^#]*configctl (-w [0-9]+ )?unbound dnsbl' "${script}" | head -n1 | cut -d: -f1)
                 wait=$(grep -nE "^[^#]*lockf -k -t [0-9]+ ${CORE_LOCK} " "${script}" | head -n1 | cut -d: -f1)
                 if [ -z "${rebuild}" ]; then
                     echo "${script#${ROOT}/} leaves ${target}'s policy in Unbound's blocklist: no configctl unbound dnsbl"

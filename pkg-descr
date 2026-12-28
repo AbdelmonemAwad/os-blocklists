@@ -48,15 +48,15 @@ Plugin Changelog
 
 1.0.5
 
-* Phase 4: web policies by user and group: UT1's web categories
+* Web policies by user and group: UT1's web categories
   blocked only for the users and groups os-useridentity names, by DNS
   and by the server name their TLS clients ask for; off by default
 
 1.0.4
 
-* Phase 2: web categories from UT1 through Unbound's own blocklist, and a
+* Web categories from UT1 through Unbound's own blocklist, and a
   Lookup tab
-* Phase 3: what the IPS drops, blocked and cut for a while
+* What the IPS drops, blocked and cut for a while
 
 1.0.3
 

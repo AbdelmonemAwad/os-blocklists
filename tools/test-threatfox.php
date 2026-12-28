@@ -53,6 +53,17 @@ namespace OPNsense\Core {
             return self::$me ??= new Config();
         }
 
+        public function lock()
+        {
+            echo "STUB locked\n";
+        }
+
+        /* the configuration as OPNsense holds it, config.xml's text */
+        public function __toString()
+        {
+            return (string)getenv('BLOCKLISTS_TEST_CONFIG');
+        }
+
         public function save()
         {
             echo "STUB saved\n";
@@ -88,6 +99,7 @@ namespace OPNsense\BlockLists {
 
         public function __construct()
         {
+            echo "STUB read\n";
             $given = json_decode(getenv('BLOCKLISTS_TEST_SETTINGS'), true);
             $this->general = (object)$given;
             $this->general->threatfox_key = new StubKey($given['threatfox_key'] ?? '');
@@ -126,6 +138,7 @@ namespace OPNsense\Firewall {
 
         public function __construct()
         {
+            echo "STUB read\n";
             $this->aliases = (object)['alias' => new StubItems()];
             foreach (json_decode(getenv('BLOCKLISTS_TEST_ALIASES'), true) as $uuid => $alias) {
                 $this->aliases->alias->items[$uuid] = (object)$alias;
@@ -196,6 +209,10 @@ check(($aliases['blocklists_feodo']['type'] ?? '') === 'urltable'
     && ($aliases['blocklists_feodo']['updatefreq'] ?? '') === '0.083333', 'Feodo beside it, a URL table as before');
 check(in_array('blocklists_threatfox: added', $answer['changes'] ?? [], true), 'said: added');
 check(strpos($printed, FAKE_KEY) === false, 'the key in nothing apply.php prints');
+$order = array_values(preg_replace('/^(STUB \w+).*/', '$1', preg_grep('/^STUB /', explode("\n", $printed))));
+check($order === ['STUB locked', 'STUB read', 'STUB read', 'STUB serialized', 'STUB saved'], 'config.xml kept from '
+    . 'before it is read until it is saved, so a change another page saves meanwhile is not lost: '
+    . json_encode($order));
 
 $settings['threatfox_key'] = '';
 [$aliases, $answer, $printed] = apply($stub, $settings);

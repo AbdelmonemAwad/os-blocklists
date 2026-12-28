@@ -20,6 +20,9 @@ use OPNsense\Core\Backend;
 
 class ServiceController extends ApiControllerBase
 {
+    /* what pf said of the rules the last filter reload gave it: OPNsense takes it away once pf took them */
+    private const REFUSED = '/tmp/rules.debug.error';
+
     private function json($action)
     {
         $result = json_decode((new Backend())->configdRun('blocklists ' . $action), true);
@@ -252,7 +255,8 @@ class ServiceController extends ApiControllerBase
      * (categories.py --apply, 2026-11-19, which gives Unbound the web policies by user too), what the IPS
      * drops read once (ids_list.py, the alias it fills just made or removed), the cut by server name of the
      * web policies by user read once (sni_cut.py, 2026-11-19) in the background, then a first round of
-     * cutting
+     * cutting. A filter reload that did not load, and a list of the plugin's pf did not take into its table,
+     * are said among the errors; every other step is done all the same.
      */
     public function applyAction()
     {
@@ -264,15 +268,50 @@ class ServiceController extends ApiControllerBase
         if (!is_array($result) || ($result['status'] ?? '') !== 'ok') {
             return is_array($result) ? $result : ['status' => 'failed'];
         }
-        $backend->configdRun('filter reload skip_alias');
+        $undone = [$this->reloadFilter($backend)];
         $backend->configdRun('template reload OPNsense/Filter');
-        $backend->configdRun('filter refresh_aliases');
+        /* OPNsense's alias updater says what pf refused to load - a list that finds no room in its tables - as
+           OPNsense's own page of aliases shows it. It says nothing where another run of it goes on, or after two
+           minutes: then the lists are still being fetched. */
+        $loaded = json_decode((string)$backend->configdRun('filter refresh_aliases'), true);
+        foreach ((array)($loaded['messages'] ?? []) as $message) {
+            if (strpos((string)$message, '[blocklists_') !== false) {
+                $undone[] = (string)$message;
+            }
+        }
         $backend->configdRun('blocklists threatfox', true);
         $backend->configdRun('blocklists categories', true);
         $backend->configdRun('blocklists ids', true);
         $backend->configdRun('blocklists sni', true);
         $result['cut'] = json_decode($backend->configdRun('blocklists cut'), true);
         $result['ja4'] = json_decode($backend->configdRun('blocklists ja4'), true);
+        $undone = array_values(array_filter($undone));
+        if (!empty($undone)) {
+            $result['status'] = 'failed';
+            $result['errors'] = $undone;
+        }
         return $result;
+    }
+
+    /**
+     * The filter reloaded, so the rules of the aliases just made are pf's: '' where pf took them, else what to
+     * say. configd answers "OK", or "Error" and the status of the script it ran, and nothing where it is away
+     * or the reload took over two minutes. "OK" is the answer too where pf refused the rules: OPNsense then
+     * loads those before them again and leaves REFUSED where it is (filter.inc). One from before this reload
+     * says nothing of it - with the firewall disabled none is written - nor does an empty one, that of another
+     * reload just begun. /tmp/rules.error is not asked: OPNsense writes it of an alias of ports by URL too.
+     */
+    private function reloadFilter(Backend $backend)
+    {
+        $began = time();
+        $answer = trim((string)$backend->configdRun('filter reload skip_alias'));
+        if (strpos($answer, 'OK') !== 0) {
+            return trim(gettext('Filter reload did not finish.') . ' ' . $answer);
+        }
+        clearstatcache();
+        if (is_file(self::REFUSED) && filesize(self::REFUSED) > 0 && filemtime(self::REFUSED) >= $began) {
+            return gettext('Filter reload did not finish.') . ' (' . gettext('last rule set refused by pf') . ')';
+        }
+        return '';
     }
 }

@@ -137,7 +137,9 @@ Block lists in one place: addresses, DNS names, UT1's web categories - for every
     takes the place of the recent additions fetched before it. A fetch that failed waits as long
     before its next try; one answered 429 waits for the time abuse.ch gives (`Retry-After`; 00:00 UTC
     without one); after a refused key (401, 403) nothing is sent for a day, or until the next Apply,
-    which tries again at once, for a key just replaced. A cron entry runs the script every five
+    which tries again at once, for a key just replaced. When an export was asked for is written down
+    before the request goes, so one the firewall was restarted in, or whose list found no room on the
+    disk, counts too; where that cannot be written, nothing is sent. A cron entry runs the script every five
     minutes, and it fetches only what is due; the page's Apply runs it too, in the background.
   - *On a failure* - a download that fails or breaks off, an answer that is not an export, a whole
     export with no command-and-control address in it - the last good list is kept, in pf and in
@@ -150,7 +152,11 @@ Block lists in one place: addresses, DNS names, UT1's web categories - for every
 - **the block rules** - registered by the plugin at every filter reload (`plugins.inc.d/blocklists.inc`,
   as os-crowdsec does): inbound from a listed address, and by default outbound to one, on every
   interface, before the interface rules. They are never added to the owner's own rules, so turning
-  the plugin off or removing it leaves nothing there;
+  the plugin off or removing it leaves nothing there. An Apply whose filter reload did not load the
+  rules says so in red, with why: configd's answer, or that pf refused the rules and goes on with those
+  before; so does one whose list pf did not take into its table, in the words of OPNsense's alias
+  updater - a table with no room for it, for one (Firewall: Settings: Advanced, "Firewall Maximum Table
+  Entries");
 - **a device reaching a command-and-control list, logged by its own address** - a list marked
   `"c2": true` in `feeds.json` (Feodo Tracker and ThreatFox) gets one more rule while outbound is blocked
   (Both ways): `block in log quick` from any to `<blocklists_<id>>`, on the inside interfaces -
@@ -180,7 +186,8 @@ Block lists in one place: addresses, DNS names, UT1's web categories - for every
   on, a connection already open to or from an address a list has just gained is cut within a
   minute (`cut.py`), and on a Sophos XGS taken out of the coprocessor with its state - or, where
   os-xgs-npu is installed with its "Cut in hardware" on and the lists block outbound too (Both
-  ways), dropped on the coprocessor first (below);
+  ways), dropped on the coprocessor first (below). Where pf's open connections could not be read, that
+  is said, and the address counts as just gained at the next run too;
 - **JA4** - TLS connections whose client shows a listed fingerprint are cut, read from the
   Intrusion Detection's TLS log every two seconds (`ja4_cut.py`); the page lists the fingerprints
   seen, to find the one to list (those in the log's last 64 MB, since 2026-10-29);
@@ -676,7 +683,7 @@ On the second XGS 3300 on 2026-11-16 (22:00-22:12 UTC), Feodo Tracker chosen wit
 general logging off: the inside rule first among the plugin's and logged; a connection from the XGS
 136 behind it to a test address put into Feodo's table blocked where it came in, the line naming the
 136's own address, not the WAN's; os-netreport's alert and its infected.json entry from it. That day
-Feodo Tracker held one address (phase 0's reading), so the rule rarely fires. The rule was floating
+Feodo Tracker held one address (the first reading), so the rule rarely fires. The rule was floating
 then. Before release 1.0.3, on 2026-11-17 on the second XGS 3300 (vendor version 22), OPNsense 26.7.9 with
 os-xgs-npu's main and the files of [#15](https://github.com/AbdelmonemAwad/os-blocklists/pull/15)'s branch: the "from inside" rules on the inside interfaces only
 (11:18 UTC, Feodo Tracker chosen) - `rules.debug` carried them on those, and not on the interface with the
@@ -715,6 +722,29 @@ the field refusing all but `t` fingerprints, the checks before the copy, and the
 running cut and its emptying of stale tables. Its deleting of the state ran on the second XGS 3300 on
 2026-11-20 and 2026-11-22: `install/uninstall.sh` left no `/var/db/os-blocklists` (below).
 
+Tested by the checks against stand-ins for OPNsense and pf (2026-12-27), and most of it on two firewalls since
+(below): what an Apply says of a filter reload that did not load and of a list pf did not take (`tools/test-apply.php`,
+`tools/test-page.py`); a setting another page saves meanwhile (`tools/test-threatfox.php`,
+`tools/test-refresh.php`); the rules and tables an installation and a removal leave in pf
+(`tools/test-install.py`); the cut looking again where pf's states could not be read
+(`tools/test-hwdrop.py`); what was asked of abuse.ch remembered through a restart and a full disk
+(`tools/test-threatfox.py`); the web categories' choice kept up to date while the self-check holds them off
+(`tools/test-categories.py`, `tools/test-policies.py`); and a clock ten years ahead, or behind, until it is
+set (`clock.py`): what was fetched, or dropped by the IPS, while it was ahead is taken for the moment it is
+set, so ThreatFox's list and the web categories go on being fetched, and an address is let go after its time
+(`tools/test-threatfox.py`, `tools/test-categories.py`, `tools/test-ids.py`).
+
+On an XGS 3300 with OPNsense 26.7.11, on 2026-12-28, beside 1.0.7 and with the page's own buttons: an Apply whose
+rules pf refused said so in red while the 15 rules of before stayed, and the next one loaded them; one with configd
+stopped said that the settings could not be applied; a list of 15,000 addresses pf had no room for was said to be
+without its addresses, and had them once there was room; a web category taken out while the self-check held them off
+stayed out; what another page saved while an Apply wrote the aliases was kept; the web categories' last checks,
+written five years ahead, were today's after a run; and the removal while pf refused its rules named the 15 rules
+left and exited 1, where the one after it left none. On an XGS 136 the same day: the refused rules, configd stopped,
+the page, and what the block, the cut and the web categories rely on in pf and in Unbound (`tests/behaviour/`). Not
+run on a firewall: ThreatFox, which needs a key; pf's states that cannot be read; configd coming back late; a full
+disk.
+
 The web categories and the Lookup tab (2026-11-19) are tested by the checks, and the same day on an XGS
 3300 and an XGS 136 with the firewall's own fetch of UT1 (below). `tools/test-categories.py` runs the handler against a copy of OPNsense
 26.7.9's `BaseBlocklistHandler` and of the part of its `blocklists.py` and Unbound module that merges and
@@ -726,7 +756,7 @@ member taken by its name only (links, folders, paths that climb out, a second co
 conditional request (304: Unbound's blocklist not rebuilt), malware and phishing one download, adult
 never fetched though written into config.xml by hand, the last good copy kept on a failure, a category
 unchosen and Block Lists off taken out, a rebuild that did not happen tried again. `tools/test-lookup.py`
-answers the plan's three - a name a UT1 category holds, an address in a listed table, a name in
+answers three questions - a name a UT1 category holds, an address in a listed table, a name in
 nothing - and refuses shell metacharacters, a name with spaces and an empty one; `tools/test-categories.php`
 runs the model's field and masks. After a review the same day the checks also run: a rebuild counted
 done only by the stamp in `dnsbl.json`, against a stand-in of `blocklists.py` that runs the handler -
@@ -809,7 +839,9 @@ it knows who manages the firewall, cannot be read; a configuration in the middle
 taken for one with the feature off, and one that cannot be read at all changing nothing - what was read last
 stands. `tools/test-ids.php` runs apply.php's
 alias for it and each remover's own step taking it out - and switching it off where a rule names it - and
-the test runs each remover's line emptying its table.
+the test runs each remover's line emptying its table. What names an alias is looked for in the configuration
+OPNsense holds, not in config.xml, which a save empties before it writes it; and `tools/test-removal.py` runs
+each remover's lines about the tables of aliases gone, on a config.xml that is whole, being saved, or never whole.
 
 On an XGS 3300, 2026-11-19, OPNsense 26.7.9 with os-xgs-npu, the files of [#18](https://github.com/AbdelmonemAwad/os-blocklists/pull/18)'s branch over
 release 1.0.3, the
@@ -856,7 +888,7 @@ XGS 136 and a plain OPNsense in a virtual machine, with User Identity's own coll
 Suricata (below). `tools/test-policies.py` writes User Identity's `map.json` and `groups.json` as its
 engine writes them, a config.xml with its rows and the policies, and Suricata's TLS lines, and stands in for OPNsense's `blocklists.py` and Unbound module (the
 categories test's, with a matcher that knows the client's address, as Unbound's `policy_match()` does),
-UT1's server, pf, `ifconfig`, os-xgs-npu's hwdrop and the system log. The plan's test first: two users on
+UT1's server, pf, `ifconfig`, os-xgs-npu's hwdrop and the system log. First two users on
 two devices, the first blocked from a category by DNS and by server name - a name of it and a name under it,
 on its IPv4 and its IPv6 address - the second let through. Then: a group row's users and a user row's held,
 the user row's still where User Identity's groups cannot be read; an address marked shared, a mapping past
@@ -1048,16 +1080,18 @@ copied (since 2026-10-29: checked after the copy, a hook with an error stayed wh
 includes it), then copies `src/` onto `/usr/local` (the rules hook and the cron entry for the cuts with
 it), puts the page in the menu (`place-menu.sh`: XGS with os-xgs-npu, Firewall without), writes the fetch
 frequency into the plugin's aliases already there (`fetch-frequency.php`, above) and records the commit
-for the self-update. Safe to run again: the settings in config.xml are kept. Nothing is blocked until
+for the self-update. Safe to run again: the settings in config.xml are kept, and where the disk has no
+room for the new files, the ones before stay as they were. Nothing is blocked until
 lists are chosen on the page and applied. `sh install/uninstall.sh` removes the plugin and its rules; the
 `blocklists_*` aliases stay in Firewall: Aliases, blocking nothing, and OPNsense goes on fetching their
-lists as often as they last said.
+lists as often as they last said. Where the filter reload it does last does not load, the rules stay in pf
+until one does: it says how many, and exits 1.
 
 **Before removing it**, turn **Enabled** off and **Apply** to take the aliases away as well: the
 Apply removes each alias of the plugin's that nothing else names (one that a rule of the owner's
 names is switched off instead). The removal itself, by the script or by pkg, stops a cut that is
 running, deletes what the cuts kept in `/var/db/os-blocklists`, and empties the pf table of each of
-the plugin's aliases that is gone, when no rule uses it - a table outlives its alias, and went on
+the plugin's aliases that is gone - a table outlives its alias, and went on
 holding the addresses (all of this since 2026-10-29). Since 2026-11-19 it also removes the web
 categories' handler from OPNsense's folder of Unbound blocklist handlers - by its own name, never the
 folder - with what Python compiled of it there, deletes the categories fetched, and rebuilds Unbound's
@@ -1084,7 +1118,7 @@ pkg add os-blocklists-*.pkg
 ```
 
 `pkg delete os-blocklists` takes the rules hook with the files and reloads the filter, so the rules
-leave pf; the settings and the `blocklists_*` aliases stay, blocking nothing (see **Before removing
+leave pf - where that reload does not load, it says how many stay in pf until one does; the settings and the `blocklists_*` aliases stay, blocking nothing (see **Before removing
 it**, above). The same package is built on the firewall from a checkout with
 `sh tools/make-package.sh -o /tmp`.
 
@@ -1121,6 +1155,8 @@ released, not before.
 Tested by `tools/test-self-update.py`, which the checks run - releases made and signed in the test with
 throwaway keys: what is taken and refused, and what an update installs - and on an XGS 3300 through the
 *Plugins* tab, with seven other plugins: [the plugins' signed releases, measured](https://github.com/AbdelmonemAwad/os-xgs-npu/blob/main/docs/measurements/signed-plugin-releases-2026-11-07.md).
+How a release is laid down is tested by `tools/test-copy-files.py`: each file whole, by a rename, and none of
+them where the disk has no room for all; and what the package's removal takes of a release installed over it.
 
 <!-- selfcheck: begin - written by os-xgs-npu's tools/selfcheck/generate.py from selfcheck.json -->
 
@@ -1146,9 +1182,11 @@ update, the firewall short of memory or room - is no failure: every part stays a
 a line in the system log says so, and the next hour looks again. What still fails after three hours of that,
 with the library still left out, has failed.
 
-The self-checks of all the plugins installed look one after another, never all at once. The record of the
-last one is `/var/db/os-blocklists/selfcheck.json`. It cannot see what no file and no command shows: how OPNsense
-behaves with real traffic.
+The self-checks of all the plugins installed look one after another, so that they do not load the firewall
+together; one that has waited half an hour for its turn looks all the same. The record of the
+last one is `/var/db/os-blocklists/selfcheck.json`. It cannot see what no file and no command shows - how OPNsense
+behaves with real traffic - which os-xgs-npu's behaviour tests look at on a lab appliance before a release
+reaches anyone.
 
 <!-- selfcheck: end -->
 
@@ -1181,12 +1219,14 @@ one of the plugin's own in `selfcheck.py`.
 - *Web categories* - OPNsense's own Unbound blocklist update run over the plugin's handler
   (`selfcheck_unbound.py`), as the update would merge it. Switched off, the handler is no handler OPNsense
   takes, so a change in how OPNsense calls its handlers stops nothing of the owner's. The card, the Web
-  categories tab and the Web policies tab's By DNS say so.
+  categories tab and the Web policies tab's By DNS say so. Nothing is fetched meanwhile; what is chosen, and
+  the addresses of the web policies' users, are still written down every five minutes and at Apply, so what
+  Unbound is given when they are switched on again is what is chosen then, not what was chosen before.
 - and, switching nothing off: OPNsense's files and programs the plugin calls and its own files,
   `feeds.json` read as JSON, pf on, configd and cron, Unbound and Suricata where they are used, a pf table
   for each list, Unbound holding the categories' policy, and the plugin's model.
 
-A part whose feature is not turned on (the IPS drops' blocking off, no web category applied) is switched
+A part whose feature is not turned on (the IPS drops' blocking off, no web category chosen) is switched
 off all the same where its check fails, but is a warning in the log and is left out of OPNsense's status.
 After an update of OPNsense the first look comes once its packages are in, before the base, the kernel and the
 reboot, so the boot's first filter load already reads what that look switched off; the whole look comes once

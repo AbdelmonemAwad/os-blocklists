@@ -46,6 +46,12 @@ jobs:
       - name: self-update.py takes a release only as signed
         run: python3 tools/test-self-update.py
 
+      # And how install/install.sh lays a release down: install/copy-files.sh, each file whole, and none of them
+      # where the disk has no room for all; the release keys the release holds and no other; and configd restarted
+      # though another plugin's install restarts it at that moment.
+      - name: A release's files laid down whole or not at all
+        run: python3 tools/test-copy-files.py
+
   rules:
     name: rules and cuts
     runs-on: ubuntu-latest
@@ -109,7 +115,12 @@ jobs:
       - name: The IPS drops' alias made by Apply, and taken out by a removal
         run: php tools/test-ids.php
 
-      # The web policies by user (top-04): who a policy holds, from os-useridentity's map and groups - an
+      # The pf tables a removal empties: those of the aliases config.xml no longer has, once it is whole - a
+      # save empties the file first, and an empty one names no alias.
+      - name: A removal empties the tables of aliases gone, and no other
+        run: python3 tools/test-removal.py
+
+      # The web policies by user: who a policy holds, from os-useridentity's map and groups - an
       # address it maps to one user, never a shared one, the firewall's, one the firewall depends on or one
       # past its expiry; Unbound given a
       # policy for each archive and family of their addresses, decided first for them and for no one else;
@@ -130,10 +141,20 @@ jobs:
       - name: The page draws the web policies
         run: python3 tools/test-page.py
 
+      # ServiceController's Apply with stand-ins for configd and OPNsense's classes: a filter reload that
+      # failed, or whose rules pf refused, and a list pf did not take into its table.
+      - name: Apply says what was not done
+        run: php tools/test-apply.php
+
       # Every file the installer lays down is removed by the uninstaller, and none of OPNsense's with it:
       # the web categories' handler sits in OPNsense's own folder of Unbound handlers.
       - name: The removal takes everything of the plugin's, and nothing of OPNsense's
         run: sh tools/check-uninstall.sh
+
+      # The installer and the removal, run in a temporary root with stand-ins for service, configctl, pfctl, pkill,
+      # daemon and lockf: what is left afterwards, of the files, of the rules and tables in pf, and in Unbound.
+      - name: Install and removal, in a temporary root
+        run: python3 tools/test-install.py
 
   syntax:
     name: syntax
@@ -200,7 +221,8 @@ jobs:
           # Each file's result counts: under bash -e a failing left side of && does not stop the step,
           # so 'sh -n "$f" && echo' failed only when the last file failed.
           rc=0
-          for f in install/*.sh tools/*.sh pkg/*.sh src/etc/rc.d/* src/etc/rc.syshook.d/**/*; do
+          # tests/behaviour/ is sent to a lab appliance by os-xgs-npu's tools/behaviour/run.py.
+          for f in install/*.sh tools/*.sh pkg/*.sh tests/behaviour/*.sh src/etc/rc.d/* src/etc/rc.syshook.d/**/*; do
             [ -f "$f" ] || continue
             head -n1 "$f" | grep -q '^#!' || continue
             if sh -n "$f"; then echo "ok $f"; else echo "FAILED $f"; rc=1; fi

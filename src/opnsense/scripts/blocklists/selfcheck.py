@@ -35,7 +35,8 @@ THE PARTS, and the checks of this file that switch each off (the kit's are in se
               while the part is off, and switch() empties the table now.
   categories  unbound-handler (selfcheck_unbound.py): OPNsense's own Unbound blocklist update takes the
               plugin's handler as it should. The handler gives nothing and is no handler OPNsense takes,
-              categories.py fetches nothing, and switch() rebuilds Unbound's blocklist without the policy.
+              categories.py fetches nothing and only goes on writing down what is chosen, and switch() rebuilds
+              Unbound's blocklist without the policy.
 and, switching nothing off (a warning): files (OPNsense's programs and scripts the plugin calls, and
 feeds.json read as JSON), feature-services (Unbound where web categories are applied, Suricata where the
 IPS drops are blocked), tables (a pf table for each list of the plugin's switched on) and unbound-data
@@ -239,6 +240,13 @@ def categories_applied():
     return isinstance(active, dict) and bool(active.get('categories') or active.get('users'))
 
 
+def categories_chosen():
+    """Whether a web category is chosen, for every client or in a web policy, with Block Lists on: one chosen
+    while they are switched off is not fetched, and so not among those applied."""
+    conf = categories.settings()
+    return bool(conf and (conf['enabled'] and conf['categories'] or categories.by_policy(conf)))
+
+
 @core.check('feature-services', None)
 def feature_services():
     """The services a feature of the plugin's needs, where it is used: Unbound where web categories are
@@ -323,7 +331,7 @@ def judge_rules(rules, dry):
 def in_use():
     """{part: whether its feature is turned on}: the block rules where Block Lists is on; what the IPS drops
     where "Block what the IPS drops" is on, whatever the safe mode (ids_list.settings()'s "wanted"); the web
-    categories where some are applied. Where it cannot be told, in use."""
+    categories where some are applied or chosen. Where it cannot be told, in use."""
     uses = {}
     try:
         conf = ids_list.settings()
@@ -333,7 +341,7 @@ def in_use():
     except Exception:
         pass
     try:
-        uses['categories'] = categories_applied()
+        uses['categories'] = categories_applied() or categories_chosen()
     except Exception:
         pass
     return uses
