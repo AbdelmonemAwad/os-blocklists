@@ -99,7 +99,8 @@ import urllib.request
 import xml.etree.ElementTree as ET
 import zlib
 
-import config_xml   # beside this script, and safemode; they import nothing of the plugin's
+import clock        # beside this script, and the two below; they import nothing of the plugin's
+import config_xml
 import safemode
 
 CONFIG = '/conf/config.xml'
@@ -817,7 +818,12 @@ def describe(archive, st):
     return parts
 
 
-def run(now=None, apply=False):
+def run(now=None, apply=False, off=False):
+    """What config.xml chooses fetched where it is due, ACTIVE made of it, and Unbound's blocklist rebuilt
+    where ACTIVE changed or a rebuild is owed. off: the self-check has the web categories switched off.
+    Nothing is fetched then, no file kept is taken out and no rebuild is asked for; ACTIVE alone goes on
+    saying what is chosen now, of the files kept: it is what Unbound is given first when they are switched
+    on again (installed()), and by it the self-check tells whether they are in use."""
     now = int(time.time() if now is None else now)
     status = load(STATUS, {})
     status = status if isinstance(status, dict) else {}
@@ -827,6 +833,9 @@ def run(now=None, apply=False):
     status['archives'] = {a: st for a, st in status['archives'].items() if ID.match(a) and isinstance(st, dict)}
     # written only when it changed: a run every five minutes with nothing to do writes nothing
     before = json.dumps(status, sort_keys=True)
+    for st in [status['catalogue'], status.get('policies'), *status['archives'].values()]:
+        if isinstance(st, dict):
+            clock.brought_back(st, ('checked', 'tried', 'fetched', 'changed'), now)
     conf = settings()
     if conf is None:
         status['message'] = [T('config.xml could not be read: nothing changed')]
@@ -843,8 +852,8 @@ def run(now=None, apply=False):
     # so it is not refused for good
     unknown = [cid for cid in asked if ID.match(cid) and cid not in entries and cid not in REFUSED]
     known = status['catalogue']
-    if asked and (now >= max(known.get('checked', 0), known.get('tried', 0)) + CATALOGUE_EVERY or
-                  unknown and (apply or now >= known.get('tried', 0) + CATALOGUE_RETRY)):
+    if asked and not off and (now >= max(known.get('checked', 0), known.get('tried', 0)) + CATALOGUE_EVERY or
+                              unknown and (apply or now >= known.get('tried', 0) + CATALOGUE_RETRY)):
         fetch_catalogue(known, now)
         entries = catalogue()
     wanted, refused, everyone = {}, {}, {}
@@ -860,7 +869,7 @@ def run(now=None, apply=False):
 
     pace = conf['hours'] * 3600
     outcomes = {}
-    for archive in sorted(wanted):
+    for archive in sorted(wanted) if not off else []:
         st = status['archives'].setdefault(archive, {})
         kept = os.path.isfile(data_path(archive))
         failed = st.get('tried', 0) > st.get('checked', 0)
@@ -874,10 +883,10 @@ def run(now=None, apply=False):
                 say('%s not fetched: %s%s' % (archive, english(st['error']), ' - the last copy is kept' if kept else ''))
 
     removed = []
-    for archive in list(status['archives']):
+    for archive in list(status['archives']) if not off else []:
         if archive not in wanted:
             del status['archives'][archive]
-    for name in os.listdir(STATE_DIR):
+    for name in os.listdir(STATE_DIR) if not off else []:
         path = os.path.join(STATE_DIR, name)
         try:
             if name.endswith('.domains') and name[:-len('.domains')] not in wanted:
@@ -925,6 +934,8 @@ def run(now=None, apply=False):
     need = need or owed or status['reload'].get('pending')
     if need and (applied or users) and not os.path.isfile(HANDLER):
         need = False        # nothing to rebuild with: the line says the handler is missing
+    if off:
+        need = False        # Unbound is given nothing: the self-check asks for the rebuild when it switches them on
     if need:
         done, error = reload_unbound(expected())
         status['reload'] = {'at': now, 'pending': not done}
@@ -1086,9 +1097,10 @@ def take(lock, wait):
 
 def main(argv):
     mode = 'installed' if '--installed' in argv else ('apply' if '--apply' in argv else 'cron')
-    if safemode.off('categories'):
+    if safemode.off('categories') and (mode == 'installed' or not os.path.isdir(STATE_DIR)):
         # switched off by the self-check: nothing fetched, nothing given to Unbound, its blocklist rebuilt
-        # without the plugin's policy by the self-check itself, and again by it when it switches them on
+        # without the plugin's policy by the self-check itself, and again by it when it switches them on.
+        # Where a category was applied, what is chosen now is kept beside it all the same: below
         if mode == 'installed':
             print("Block Lists: web categories: switched off by the self-check: Unbound's blocklist left as it is")
         else:
@@ -1121,6 +1133,11 @@ def main(argv):
             if mode == 'installed':
                 # for the installer's output, as fetch-frequency.php says its own
                 print('Block Lists: web categories: ' + installed()['message'])
+            elif safemode.off('categories'):
+                # read with the lock held: the rebuild after they are switched on (installed()) waits for it,
+                # and so comes after what is written here, or this finds them on
+                run(off=True)
+                print(json.dumps({'message': english([SAFE_MODE])}))
             else:
                 print(json.dumps(run(apply='--apply' in argv), sort_keys=True))
     except Exception as e:      # never fail the caller: cron, the page's Apply or an installer

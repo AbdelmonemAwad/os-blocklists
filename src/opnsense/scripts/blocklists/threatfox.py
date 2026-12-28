@@ -39,7 +39,9 @@ in a UTC day, a download that broke off included - and the recent additions as o
 lists" says (every two hours by default; never more often than feeds.json's min_hours for this list,
 an hour). An export that failed is tried again after as long as its pace; one answered 429 not before
 the time abuse.ch gives (Retry-After); after an Auth-Key refused (401, 403) nothing is sent for a day,
-or until the next Apply.
+or until the next Apply. When an export was asked for is written down before it is asked for, so a run
+that ended in a download, or found no room on the disk after it, is counted too; where it cannot be
+written, nothing is sent.
 
 ON A FAILURE THE LAST GOOD LIST IS KEPT: a download that fails or breaks off, an answer that is not an
 export, a whole export with no command-and-control address in it - the lists kept here and pf's table
@@ -79,6 +81,7 @@ import xml.etree.ElementTree as ET
 import zipfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import clock                                                             # noqa: E402
 import config_xml                                                        # noqa: E402
 
 CONFIG = '/conf/config.xml'
@@ -489,6 +492,10 @@ def retry_after(value, now):
     return min(at, now + 2 * 86400)
 
 
+def utc_day(now):
+    return time.strftime('%Y-%m-%d', time.gmtime(now))
+
+
 def day_end(day):
     """00:00 UTC after a UTC day, written 2026-11-17."""
     return calendar.timegm(time.strptime(day, '%Y-%m-%d')) + 86400
@@ -516,19 +523,36 @@ def when(which, status, hours, apply=False):
     return at
 
 
+def set_right(status, now):
+    """What a clock years ahead left in status taken for now (clock.py), so the pace goes on from here."""
+    for st in (status, status.get('full') or {}, status.get('recent') or {}):
+        if clock.brought_back(st, ('ok', 'tried', 'refused'), now) and st.get('day', '') > utc_day(now):
+            st['day'] = utc_day(now)
+        # abuse.ch's own time to come back may be two days ahead (retry_after())
+        if clock.brought_back(st, ('held',), now, 3 * clock.AHEAD):
+            st['error'] = 'abuse.ch answered HTTP 429, its limit reached'
+
+
 def fetch(which, key, now, status):
-    """One export downloaded and read, its outcome in status: its addresses, or None where it failed -
-    why in status[which]['error'], the lists kept here as they were."""
+    """One export downloaded, read and kept here, its outcome in status: its addresses, or None where it
+    failed - why in status[which]['error'], the lists kept here as they were."""
     st = status.setdefault(which, {})
-    st['tried'] = now
-    day = time.strftime('%Y-%m-%d', time.gmtime(now))
+    day = utc_day(now)
 
     def begun():
         if which == 'full':     # a download of the whole export begun: one of the day's
             if st.get('day') != day:
                 st['day'], st['tries'] = day, 0
             st['tries'] = st.get('tries', 0) + 1
+            save(STATUS, status)
 
+    # written down before it is asked for (see THE PACE)
+    st.update(tried=now, error='the download did not end')
+    try:
+        save(STATUS, status)
+    except OSError as e:
+        st['error'] = f'nothing sent, nothing can be written to {STATE_DIR}: {e.strerror or e}'
+        return None
     url = EXPORTS + urllib.parse.quote(key, safe='') + '/' + FILES[which]
     try:
         with tempfile.TemporaryFile(dir=STATE_DIR) as spool:
@@ -537,6 +561,10 @@ def fetch(which, key, now, status):
             found, counts = read_export(spool)
         if which == 'full' and not found:
             raise NotExport('no command-and-control address in it')
+        write_list(LISTS[which], found)
+        if which == 'full':
+            # the whole export holds what the recent additions before it had
+            write_list(LISTS['recent'], set())
     except Refused as e:
         status['refused'], status['refused_code'] = now, e.code
         st['error'] = f'abuse.ch refused the Auth-Key (HTTP {e.code})'
@@ -603,6 +631,7 @@ def run(now=None, apply=False):
         if json.dumps(status, sort_keys=True) != before:
             save(STATUS, status)
         return {'run': now, 'ready': False, 'message': status['message']}
+    set_right(status, now)
     lists = {which: read_list(path) for which, path in LISTS.items()}
     fetched = {}
     for which in ('full', 'recent'):
@@ -615,11 +644,8 @@ def run(now=None, apply=False):
                 f"({len(lists['full'] | lists['recent']):,} addresses)")
             continue
         lists[which] = found
-        write_list(LISTS[which], found)
         if which == 'full':
-            # the whole export holds what the recent additions before it had
             lists['recent'] = set()
-            write_list(LISTS['recent'], set())
     addresses = lists['full'] | lists['recent']
     table, said = {}, 'nothing to put'
     if addresses:

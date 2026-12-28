@@ -19,7 +19,8 @@ first pf state is killed - with every list's new entries (cut.py) or each cut st
 protocol (ja4_cut.py); its count is in the summary, the message and the system log; 0 (the switch
 off) is logged as 0; one that raises stops no cut, and its count is not known; the module search
 path is left as it was; under Inbound only (outbound_blocked(), read from a config.xml of each kind)
-nothing is dropped in hardware.
+nothing is dropped in hardware. And pf's states that cannot be read: said, and a list's new entries are
+new at the next run too.
 
 The deadline (within()): a step past it is left there and the pf cut goes on at once, in cut.py and
 in ja4_cut.py alike - one that pages slowly through the flow table is stopped at its next connection,
@@ -34,6 +35,7 @@ import json
 import os
 import shutil
 import signal
+import subprocess
 import sys
 import tempfile
 import threading
@@ -134,13 +136,17 @@ class Done:
         self.stdout, self.returncode = stdout, returncode
 
 
-def fake_run(states_text):
+def fake_run(states_text, fails=None):
+    """logger, and pfctl: its states `states_text`; `fails` its exit status when it cannot read them, or 'late'
+    when its time is up."""
     def run(cmd, **kw):
         if cmd[0].endswith('logger'):
             EVENTS.events.append(('log', cmd[-1]))
             return Done()
         if cmd[1:3] == ['-ss', '-vv']:
-            return Done(states_text)
+            if fails == 'late':
+                raise subprocess.TimeoutExpired(cmd, kw.get('timeout'))
+            return Done('' if fails else states_text, fails or 0)
         if cmd[1:3] == ['-k', 'id']:
             EVENTS.events.append(('kill', cmd[-1]))
             return Done()
@@ -337,20 +343,58 @@ def test_cut(tmp, fake):
     check('dropped' not in summary and kinds(events) == ['kill', 'kill'], 'cut.py: a hwdrop.py that does not load: as without it')
 
 
-def release_run(state, tables, hwdrop_path, result, watched=None):
+def release_run(state, tables, hwdrop_path, result, watched=None, fails=None):
     """One run of cut.py over `tables` (name -> entries) - `watched` the lists watched, all of them by
-    default - its state kept in `state` from one run to the next."""
+    default - its state kept in `state` from one run to the next; `fails` as fake_run()'s."""
     os.makedirs(state, exist_ok=True)
     cut.STATE_DIR, cut.STATUS = state, os.path.join(state, 'status.json')
     cut.PENDING = os.path.join(state, 'release.json')
     cut.HWDROP = hwdrop_path
     cut.watched_lists = lambda path=None: sorted(tables if watched is None else watched)
     cut.table_entries = lambda name: set(tables[name])
-    cut.subprocess.run = fake_run(CUT_STATES)
+    cut.subprocess.run = fake_run(CUT_STATES, fails)
     EVENTS.events[:], EVENTS.result, EVENTS.lock[:] = [], result, []
     EVENTS.probe = ['203.0.113.5', '198.51.100.7', '192.0.2.200']
     summary = cut.run()
     return summary, list(EVENTS.events)
+
+
+def test_unread(tmp, fake):
+    """pf's states that cannot be read: a list's new entries stay new, so their open connections are cut at the
+    next run that can; what was looked at before stays kept, and a list with nothing new is as it was. What was
+    dropped on the coprocessor in such a run is handed back when the lists hold it no more at the next."""
+    absent = os.path.join(tmp, 'absent', 'hwdrop.py')
+    both = {'blocklists_feodo': {'203.0.113.0/24'}, 'blocklists_cins_army': {'198.51.100.7/32'}}
+    for fails, what in ((1, 'pfctl failing'), ('late', 'pfctl past its time')):
+        state = os.path.join(tmp, 'unread-%s' % fails)
+        summary, events = release_run(state, both, absent, 0, fails=fails)
+        check(kinds(events) == [] and summary['cut'] == 0 and summary['message'].count('could not be read') == 2,
+              'cut.py, %s: nothing cut, said of each list: %s' % (what, summary['message']))
+        check(not os.path.exists(cut.PENDING), 'cut.py, %s, without hwdrop.py: nothing kept to hand back' % what)
+        check(sum('nothing cut' in m and 'tried again at the next run' in m for m in logs(events)) == 2,
+              'cut.py, %s: said in the system log' % what)
+        summary, events = release_run(state, both, absent, 0)
+        check(kinds(events) == ['kill', 'kill'] and summary['cut'] == 2 and 'could not' not in summary['message'],
+              'cut.py, after %s: the next run cuts what was open: %s' % (what, summary['message']))
+        summary, events = release_run(state, both, absent, 0)
+        check(kinds(events) == [], 'cut.py, after %s: and the one after it nothing' % what)
+    more = {'blocklists_feodo': {'203.0.113.0/24', '192.0.2.200/32'}, 'blocklists_cins_army': {'198.51.100.7/32'}}
+    summary, events = release_run(state, more, absent, 0, fails=1)
+    check(summary['message'].count('could not be read') == 1
+          and cut.load(cut.snapshot_path('blocklists_feodo'), None) == ['203.0.113.0/24']
+          and cut.load(cut.snapshot_path('blocklists_cins_army'), None) == ['198.51.100.7/32'],
+          'cut.py, pfctl failing with one new entry: it alone is left out of what is kept: %s' % summary['message'])
+    summary, events = release_run(state, more, absent, 0)
+    check([e for e in events if e[0] == 'kill'] == [('kill', '00000000000000a3')],
+          'cut.py: and its connection alone cut at the next run: %s' % (events,))
+    state = os.path.join(tmp, 'unread-dropped')
+    summary, events = release_run(state, both, fake, 1, fails=1)
+    check(kinds(events) == ['drop_addresses'] and summary['dropped'] == 1, 'cut.py, pfctl failing: dropped in hardware')
+    summary, events = release_run(state, {'blocklists_feodo': set(), 'blocklists_cins_army': {'198.51.100.7/32'}}, fake, 1)
+    check(('release_addresses', ['203.0.113.5']) in events and summary.get('released') == 1,
+          'cut.py: listed no more at the next run - handed back, the one still listed not: %s' % (events,))
+    summary, events = release_run(state, both, fake, 1)
+    check('release_addresses' not in kinds(events) and not os.path.exists(cut.PENDING), 'cut.py: and nothing kept of it after')
 
 
 def test_release(tmp, fake):
@@ -484,7 +528,7 @@ all udp 192.0.2.10:50000 -> 203.0.113.5:443       MULTIPLE:MULTIPLE
 '''
 
 
-def ja4_once(tmp, hwdrop_path, result):
+def ja4_once(tmp, hwdrop_path, result, fails=None):
     state = os.path.join(tmp, 'ja4-' + str(len(os.listdir(tmp))))
     os.makedirs(state)
     ja4_cut.STATE_DIR, ja4_cut.STATUS = state, os.path.join(state, 'status.json')
@@ -499,7 +543,7 @@ def ja4_once(tmp, hwdrop_path, result):
             'dest_ip': '203.0.113.5', 'dest_port': 443, 'tls': {'ja4': FP}}
     with open(ja4_cut.EVE, 'w') as fh:
         fh.write(json.dumps(line, separators=(',', ':')) + '\n')
-    ja4_cut.subprocess.run = fake_run(JA4_STATES)
+    ja4_cut.subprocess.run = fake_run(JA4_STATES, fails)
     EVENTS.events[:], EVENTS.result, EVENTS.lock[:] = [], result, []
     path_before = list(sys.path)
     w = ja4_cut.Watch()
@@ -514,6 +558,11 @@ def test_ja4(tmp, fake):
     check('dropped' not in summary, 'ja4_cut.py without hwdrop.py: no "dropped" in the summary')
     check(kinds(events) == ['kill', 'kill'], 'ja4_cut.py without hwdrop.py: the two TCP states killed, nothing dropped')
     check('hardware' not in w.message(summary), 'ja4_cut.py without hwdrop.py: the message as before')
+    for fails in (1, 'late'):
+        w, summary, events = ja4_once(tmp, os.path.join(tmp, 'absent', 'hwdrop.py'), 2, fails)
+        check(kinds(events) == [] and 'could not be read' in w.message(summary)
+              and any('not cut: pfctl -ss could not be read' in m for m in logs(events)),
+              'ja4_cut.py, pfctl failing (%s): nothing cut, said on the page and in the system log: %s' % (fails, w.message(summary)))
 
     w, summary, events = ja4_once(tmp, fake, 2)
     check(kinds(events) == ['drop_ends', 'kill', 'kill'], 'ja4_cut.py: dropped once, before the first kill')
@@ -691,6 +740,7 @@ def main():
         test_within()
         test_cut(runs, fake)
         test_release(runs, fake)
+        test_unread(runs, fake)
         test_rules_off(runs, fake)
         test_ja4(runs, fake)
         if hasattr(sys.modules['fcntl'], 'flock'):

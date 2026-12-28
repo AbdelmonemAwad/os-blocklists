@@ -454,6 +454,7 @@ namespace {
         'status: the policies\' texts made the page\'s language, the DNS part\'s warning too: ' . json_encode($status['policies']));
     $GLOBALS['translations'] = [];
     \OPNsense\Core\Backend::$answers['blocklists apply'] = json_encode(['status' => 'ok', 'changes' => []]);
+    \OPNsense\Core\Backend::$answers['filter reload skip_alias'] = 'OK';
     \OPNsense\Core\Backend::$calls = [];
     (new \OPNsense\BlockLists\Api\ServiceController())->applyAction();
     $order = array_map(function ($c) {

@@ -55,7 +55,9 @@
       "configdpRun"
     ],
     "OPNsense\\Core\\Config": [
+      "__toString",
       "getInstance",
+      "lock",
       "object",
       "save"
     ],
@@ -107,6 +109,9 @@
     "OPNsense/unboundplus/general/enabled"
   ],
   "texts": {
+    "/usr/local/etc/inc/filter.inc": [
+      "unlink('/tmp/rules.debug.error');"
+    ],
     "/usr/local/opnsense/scripts/unbound/blocklists/__init__.py": [
       "class BaseBlocklistHandler:",
       "def __init__(self, config=None):",

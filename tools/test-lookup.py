@@ -14,7 +14,7 @@ pfctl. No OPNsense, no root:
 
     python3 tools/test-lookup.py
 
-The plan's test - a name a UT1 category holds, an address in a listed table, a name in nothing: three
+The first test - a name a UT1 category holds, an address in a listed table, a name in nothing: three
 right answers - and around it: a name under a listed one (a wildcard entry) and not under an exact one,
 the exception that lets it through, the owner's policies told from this plugin's, dnsbl.json read in
 place, missing or empty; and the argument checked before anything runs: shell metacharacters, a name
@@ -122,7 +122,7 @@ def main():
                 {'blocklists_feodo': {'198.51.100.7', '2001:db8::7'}, 'owner_table': {'198.51.100.7'}})
         lookup.pfctl = pf
 
-        # the plan's three: a name one UT1 category holds, an address in a listed table, a name in nothing
+        # the three questions: a name one UT1 category holds, an address in a listed table, a name in nothing
         one = lookup.lookup('www.casino.example')
         check(one['kind'] == 'name' and one['found'] == 2
               and one['categories']['held'] == [{'id': 'gambling', 'name': 'Gambling', 'entry': 'casino.example', 'exception': '',

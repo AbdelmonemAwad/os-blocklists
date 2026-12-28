@@ -8,7 +8,7 @@
 # with this file or any part of it as its input. Each such work keeps these lines and the
 # BSD-2-Clause licence text, as the licence's first condition requires. Removing, shortening or
 # rewording these lines, or presenting such a work without them, infringes the author's copyright.
-"""The web policies by user (top-04, 2026-11-19): policies.py, the Unbound handler's policies of the users,
+"""The web policies by user: policies.py, the Unbound handler's policies of the users,
 categories.py giving them to Unbound, and sni_cut.py - against os-useridentity's map and groups written
 here as it writes them, a config.xml with its rows, UT1's server, OPNsense's blocklists.py and Unbound
 module (the categories test's stand-ins, and a matcher that knows the client's address), Suricata's
@@ -16,7 +16,7 @@ eve.json, pf, ifconfig, os-xgs-npu's hwdrop and the system log stood in for. No 
 
     python3 tools/test-policies.py
 
-The plan's test, first: two users on two devices, the first blocked from a category by DNS and by SNI, the
+The first test: two users on two devices, the first blocked from a category by DNS and by SNI, the
 second let through. Then who a policy holds - a group's users and a user's, by os-useridentity's rows, its
 user rows still where its groups cannot be read - and who it never does: an address os-useridentity marks
 shared, a mapping past its expiry, an address of the firewall's or one it depends on (a gateway, a DNS
@@ -432,7 +432,7 @@ def handler_tests(tmp):
                                                            'Block Lists: web policies by user, gambling (IPv6)',
                                                            'Block Lists: web policies by user, games (IPv4)'],
           'handler: each described by its categories and family')
-    # the plan's test, by DNS: the first user blocked from a category, the second let through
+    # the first test, by DNS: the first user blocked from a category, the second let through
     check(decide(merged, 'www.casino.example', '192.0.2.10') == v4 and decide(merged, 'casino.example', '192.0.2.16') == v4,
           'DNS: a user of the policy blocked from its category, a name and a name under it')
     check(decide(merged, 'www.casino.example', '192.0.2.11') is False and decide(merged, 'casino.example', '198.51.100.7') is False,
@@ -588,7 +588,7 @@ def run_tests(tmp):
     data = merged()
     v4 = handler.users_policy('gambling', '4')
     check(decide(data, 'www.casino.example', '192.0.2.10') == v4 and decide(data, 'www.casino.example', '192.0.2.11') is False,
-          'the plan\'s test by DNS, through the run: alice blocked from Gambling, bob let through')
+          'the first test by DNS, through the run: alice blocked from Gambling, bob let through')
     status = json.load(open(categories.STATUS))
     check(status['policies']['addresses'] == 5 and status['policies']['archives'] == ['gambling', 'games']
           and status['policies']['categories'] == ['gambling', 'games'],
@@ -656,6 +656,19 @@ def run_tests(tmp):
           and os.path.exists(os.path.join(state, 'gambling.domains'))
           and not any(pid != handler.POLICY for pid in categories.ours(data['config'])),
           'run: the policies off - their users out of ACTIVE and Unbound, the category of theirs alone deleted')
+    # switched off by the self-check: the users' addresses go on into ACTIVE, and Unbound is asked for nothing -
+    # what it is given when they are switched on again is who holds an address then
+    write(categories.CONFIG, config_text())
+    categories.run(now=now + 1900, apply=True)
+    asked = len(reloads)
+    data_ = identity_map(now)
+    data_['map']['192.0.2.17'] = entry('alice', now)
+    del data_['map']['192.0.2.10']
+    write(policies.MAP, json.dumps(data_))
+    categories.run(now=now + 2000, off=True)
+    held = json.load(open(categories.ACTIVE))['users']['gambling']['nets']['4']
+    check(len(reloads) == asked and '192.0.2.17/32' in held and '192.0.2.10/32' not in held,
+          'run, switched off by the self-check: the address alice left no longer in ACTIVE, the new one in it, no rebuild: %r' % (held,))
     # Block Lists off: nothing of the plugin's left in Unbound
     write(categories.CONFIG, config_text(enabled='0', general='gambling'))
     categories.run(now=now + 2100)
@@ -737,6 +750,11 @@ def sni_tests(tmp):
     identity(tmp, now)
     ids_list.ifconfig_text = lambda: IFCONFIG
     killed, said, hw = [], [], []
+    run = subprocess.run
+    for rc, want in ((0, 'states'), (1, None)):
+        subprocess.run = lambda *a, rc=rc, **kw: types.SimpleNamespace(returncode=rc, stdout='states')
+        check(sni_cut.pf_states() == want, "sni_cut.py: pf's states read, and none where pfctl ends with %d" % rc)
+    subprocess.run = run
     sni_cut.pf_states = lambda: STATES
     sni_cut.kill = lambda sid: killed.append(sid) or True
     sni_cut.log = said.append
@@ -789,7 +807,7 @@ def sni_tests(tmp):
         '{"event_type":"tls","sni":"broken', '\n')
     summary = w.once(now=now + 2)
     check(sorted(killed) == ['00000000000000b1', '00000000000000b2', '00000000000000b4', '00000000000000b5', '00000000000000b6'],
-          'the plan\'s test by SNI: alice\'s connections cut, both halves, IPv4 and IPv6, grace\'s and frank\'s - bob\'s, '
+          'the first test by SNI: alice\'s connections cut, both halves, IPv4 and IPv6, grace\'s and frank\'s - bob\'s, '
           'the shared address\'s, the excepted name\'s and another category\'s not: %r' % (sorted(killed),))
     check('00000000000000b6' in killed and '00000000000000b7' not in killed,
           'sni: a held user with the firewall\'s web GUI open - which any client may open - cut all the same, the '
@@ -994,7 +1012,7 @@ def removal_tests(tmp):
     pid = 'f188da6c-137b-41dd-b504-0123456789ab'
     log, dnsbl, lock = (os.path.join(tmp, n) for n in ('log', 'dnsbl.json', 'core.lock'))
     fakes = {'lockf': '#!/bin/sh\necho "lockf $*" >> "%s"\nexit 0\n' % log,
-             'configctl': '#!/bin/sh\necho "configctl $*" >> "%s"\n: > "%s"\n' % (log, dnsbl)}
+             'configctl': '#!/bin/sh\n[ "$1" = -w ] && shift 2\necho "configctl $*" >> "%s"\n: > "%s"\n' % (log, dnsbl)}
     for name, text in fakes.items():
         path = os.path.join(tmp, name)
         write(path, text)
@@ -1007,7 +1025,7 @@ def removal_tests(tmp):
                            ('/var/unbound/data/dnsbl.json', dnsbl), ('/usr/local/sbin/configctl', os.path.join(tmp, 'configctl'))):
             body = body.replace(real, fake.replace(os.sep, '/'))
         if os.path.join(tmp, 'configctl').replace(os.sep, '/') not in body:
-            body = body.replace('configctl unbound dnsbl', os.path.join(tmp, 'configctl').replace(os.sep, '/') + ' unbound dnsbl')
+            body = body.replace(' configctl ', ' ' + os.path.join(tmp, 'configctl').replace(os.sep, '/') + ' ')
         for holding, want in (('{"data":{"casino.example":[{"bl":"ut1_gambling","wildcard":true,"idx":"%s"}]},'
                                '"config":{"%s":{}}}' % (pid, pid), 1),
                               ('{"data":{"x.example":[{"idx":"owner"}]},"config":{"owner":{"description":"f188da6c-137b"}}}', 0)):

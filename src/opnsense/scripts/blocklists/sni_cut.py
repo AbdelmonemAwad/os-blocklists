@@ -9,7 +9,7 @@
 # BSD-2-Clause licence text, as the licence's first condition requires. Removing, shortening or
 # rewording these lines, or presenting such a work without them, infringes the author's copyright.
 """A user's TLS connection cut by the server name it asks for, where a web policy by user blocks that
-name for that user (top-04, 2026-11-19).
+name for that user.
 
     sni_cut.py              one reading of what the log gained (the page's Apply, configctl blocklists sni)
     sni_cut.py --for 58     the same every EVERY seconds for 58 seconds (cron, every minute)
@@ -171,9 +171,10 @@ def head_of(path, length=HEAD):
 def pf_states():
     """`pfctl -ss -vv`, or None where it cannot be read."""
     try:
-        return subprocess.run([PFCTL, '-ss', '-vv'], capture_output=True, text=True, timeout=120).stdout
+        r = subprocess.run([PFCTL, '-ss', '-vv'], capture_output=True, text=True, timeout=120)
     except (OSError, subprocess.SubprocessError):
         return None
+    return r.stdout if r.returncode == 0 else None
 
 
 def kill(state_id):

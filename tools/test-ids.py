@@ -624,6 +624,27 @@ def run(tmp):
     summary = fresh.once(now=T0 + 1707)
     check(summary['entered'] == ['198.51.100.92'], 'config.xml read again - the drop logged meanwhile enters: %r' % (summary,))
 
+    # turned on, and an address dropped, while the clock is ten years ahead: taken for now once it is set, so what is
+    # dropped next enters, and the address is let go after its time; a clock ten years behind lets none go
+    years = 10 * 365 * 86400
+    ids_list.clock.WRITTEN = T0 - 86400
+    w = ids_list.Watch()
+    w.state = {'entries': {}}
+    entries = w.state['entries']
+    w.once(now=T0 + years)
+    log(alert('198.51.100.31', T0 + years + 1))
+    w.once(now=T0 + years + 2)
+    w.once(now=T0 + 1800)
+    log(alert('198.51.100.32', T0 + 1801))
+    w.once(now=T0 + 1802)
+    check(sorted(entries) == ['198.51.100.31', '198.51.100.32'] and entries['198.51.100.31']['until'] == T0 + 1800 + 3600
+          and entries['198.51.100.31']['at'] == T0 + 1800, 'a clock years ahead, then set: %r' % (entries,))
+    w.once(now=T0 - years)
+    w.once(now=T0 + 1803)
+    check(sorted(entries) == ['198.51.100.31', '198.51.100.32'], 'a clock years behind, then set: none let go: %r' % (entries,))
+    w.once(now=T0 + 1802 + 3601)
+    check(entries == {}, 'and both let go after their time: %r' % (entries,))
+
 
 def reading_tests(tmp):
     """pf_states() and config.xml as they are read."""

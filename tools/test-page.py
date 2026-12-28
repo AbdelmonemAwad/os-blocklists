@@ -18,7 +18,8 @@ their addresses. Then what the tab, the switch's help and the page's privilege t
 The empty lines of the grids the page edits or the status call does not count - the web policies, the IPS
 drops and the fingerprints seen - from each load of their own grid: none, a search that found none, a row,
 none again, a call that failed. And the page's standard (layout()): one line of context on a tab, its
-explanations hidden until full help is on, and a switch on each tab that has them.
+explanations hidden until full help is on, and a switch on each tab that has them. A request that failed: the
+status's cards say so, and each Apply says that nothing was applied, or what of it was not done.
 The template's texts are put in as their English msgids. No OPNsense, no browser:
 
     python3 tools/test-page.py
@@ -230,6 +231,17 @@ out.held.catsOn = catsWith(false);
 out.held.catsOff = catsWith(true);
 s = copy(base); s.categories.held_off = true; s.categories.message = WHY; R.status(s);
 out.held.catsNone = {card: card(3), cls: byId('bl-cards').children[3].cls};
+/* a request that failed: OPNsense's ajaxGet() hands over {}, its ajaxCall() the request itself */
+out.failed = {status: [undefined, {}, {error: 'No answer could be read.'}].map(answer => {
+    R.status(copy(base)); R.status(answer); return byId('bl-cards').children.map(c => c.getText()); }), apply: {}};
+const request = {readyState: 4, status: 500, statusText: 'Internal Server Error', responseText: ''};
+const undone = {status: 'failed', changes: ['blocklists_feodo: added'], errors: ['Filter reload did not finish. Error (1)']};
+[['applyAct', 'bl-result'], ['applyCategoriesAct', 'bl-cat-result'], ['applyPoliciesAct', 'bl-pol-result']].forEach(([button, result]) => {
+    out.failed.apply[button] = [request, undefined, {status: 'failed'}, undone, {status: 'ok', changes: []}].map(answer => {
+        R.handlers[button + ':click'].call(byId(button));
+        R.call(answer);
+        return [byId(result).cls, byId(result).getText()]; });
+});
 console.log(JSON.stringify(out));
 '''
 
@@ -403,6 +415,17 @@ def main():
           'Web categories: held off by the self-check - no name said to be in Unbound DNS: %r' % (kept['catsOff'],))
     check('0none chosen' in kept['catsNone']['card'] and 'warn' not in kept['catsNone']['cls'],
           'Web categories: held off with none chosen - the card as before: %r' % (kept['catsNone'],))
+    failed = out['failed']
+    check(failed['status'] == [['Block ListsStatus could not be read. ']] * 3,
+          'a status that could not be read: one card that says so, no error in the script: %r' % (failed['status'],))
+    none, red = 'The settings could not be applied.', 'alert alert-danger'
+    for button, well, undone in (('applyAct', 'Nothing to change.', 'blocklists_feodo: added · Filter reload did not finish. Error (1)'),
+                                 ('applyCategoriesAct', 'Saved. The web categories', 'Filter reload did not finish. Error (1)'),
+                                 ('applyPoliciesAct', 'Saved. The policies', 'Filter reload did not finish. Error (1)')):
+        said = failed['apply'][button]
+        check(said[:3] == [[red, none]] * 3, '%s: a request that failed, no answer, nothing applied - said so, in red: %r' % (button, said[:3]))
+        check(said[3] == [red, undone] and said[4][0] == 'text-muted' and said[4][1].startswith(well),
+              '%s: a filter reload that did not load - what it said, in red; all well - as before: %r' % (button, said[3:]))
     texts()
     layout()
     print('%d of %d checks failed' % (len(FAILED), CHECKS[0]) if FAILED else '%d checks passed' % CHECKS[0])

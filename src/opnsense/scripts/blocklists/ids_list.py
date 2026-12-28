@@ -86,6 +86,7 @@ import xml.etree.ElementTree as ET
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import categories                                                        # noqa: E402
+import clock                                                             # noqa: E402
 import config_xml                                                        # noqa: E402
 import cut                                                               # noqa: E402
 import ja4_cut                                                           # noqa: E402
@@ -676,10 +677,12 @@ class Watch:
             except OSError:
                 st['inode'], st['offset'], st['head'] = None, 0, None
             changed = True
+        changed |= clock.brought_back(st, ('since',), now)
         keep = conf['minutes'] * 60
         # held as long as the setting says now, from each address's last drop
         for address in list(entries):
             e = entries[address]
+            changed |= clock.brought_back(e, ('at', 'last', 'seen'), now)
             e['until'] = (e.get('seen') or e.get('last') or now) + keep
             if e['until'] <= now:
                 del entries[address]
