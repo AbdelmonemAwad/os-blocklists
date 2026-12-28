@@ -12,7 +12,27 @@ Plugin Changelog
 
 1.0.8
 
-* Apply says what pf did not take, and held-off categories keep up
+* Apply says in red why the rules or a list did not load: a reload that
+  failed, no answer, rules pf refused, or a list pf has no room for. It
+  read as applied
+* Web categories the self-check had switched off come back as they are
+  chosen now. A category taken out meanwhile was blocked again, for up
+  to five minutes
+* A change another page saves while Apply runs is kept: it could be lost
+* What was fetched while the clock was years ahead is fetched again once
+  the clock is right, and ThreatFox is asked at its pace after a run
+  that failed
+* A cut that could not look at pf's connections says so, and looks again
+  at the next minute: what an address just listed had open went on
+* Where the filter's reload did not load, the removal says how many of
+  the plugin's rules pf still holds. It said "removed" in every case
+* An install or an update that stops in the middle leaves the version
+  before in place and running: each file is laid down whole, by a
+  rename. The package's removal takes what a later release brought too
+* A configuration OPNsense is just saving is waited for, five seconds at
+  most: it was read as an empty one
+* The self-check looks again where its own record is damaged, and says
+  so where the disk is full
 
 1.0.7
 
