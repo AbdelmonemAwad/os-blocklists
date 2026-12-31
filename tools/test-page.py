@@ -15,6 +15,7 @@ server name, domain members most likely asking their domain controllers, address
 its grid's endpoints and formatters (a list field shown by its labels, the counts), the Web categories
 grid's state of a category a policy alone names, and the Lookup tab naming the policies by user once, never
 their addresses. Then what the tab, the switch's help and the page's privilege tell the owner (texts()).
+The fields that hold a list typed in are made ready once their forms are filled: a bare list takes no typing.
 The empty lines of the grids the page edits or the status call does not count - the web policies, the IPS
 drops and the fingerprints seen - from each load of their own grid: none, a search that found none, a row,
 none again, a call that failed. And the page's standard (layout()): one line of context on a tab, its
@@ -37,6 +38,7 @@ import tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 VOLT = os.path.join(ROOT, 'src', 'opnsense', 'mvc', 'app', 'views', 'OPNsense', 'BlockLists', 'index.volt')
+FORMS = os.path.join(ROOT, 'src', 'opnsense', 'mvc', 'app', 'controllers', 'OPNsense', 'BlockLists', 'forms')
 LANG = re.compile(r"\{\{\s*lang\._\('((?:[^'\\]|\\.)*)'\)\s*\}\}")
 
 # jQuery, OPNsense's page helpers and the DOM, as far as the page's script uses them: elements by id,
@@ -110,12 +112,13 @@ const history = {pushState() {}};
 function setTimeout() { R.timers++; }
 function ajaxGet(url, data, cb) { R.requests.push('get ' + url); R.status = cb; }
 function ajaxCall(url, data, cb) { R.requests.push('call ' + url + ' ' + JSON.stringify(data)); R.call = cb; }
-function mapDataToFormUI(map) { R.forms = map; return {done: fn => fn()}; }
+function mapDataToFormUI(map) { R.forms = map; return {done: fn => { R.filled = true; fn(); }}; }
+function formatTokenizersUI() { R.tokenizers = (R.tokenizers || 0) + (R.filled ? 1 : 0); }
 function saveFormToEndpoint(url, form, cb) { R.requests.push('save ' + form); cb(); }
 '''
 
 TESTS = r'''
-const out = {};
+const out = {tokenizers: R.tokenizers || 0};
 function line(id) { return {text: byId(id).getText(), shown: byId(id).shown}; }
 const base = {
     enabled: true, lists: [], dns: {enabled: true, lists: []}, countries: [], geoip_source: false,
@@ -340,6 +343,9 @@ def main():
         print('FAIL the page\'s script under node:\n' + run.stderr[-3000:])
         return 1
     out = json.loads(run.stdout.strip().splitlines()[-1])
+    typed = [name for name in sorted(os.listdir(FORMS)) if 'tokenize' in open(os.path.join(FORMS, name), encoding='utf-8').read()]
+    check(typed == ['categories.xml', 'general.xml'] and out['tokenizers'] == 1,
+          'the fields of a list typed in (%s): made ready once the forms are filled - %r' % (', '.join(typed), out['tokenizers']))
     on = out['on']
     check(on['held']['text'] == '5 addresses of their users, as User Identity maps them now',
           'Web policies: held now - %r' % (on['held'],))
