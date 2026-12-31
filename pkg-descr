@@ -10,6 +10,10 @@ address are cut, and on a Sophos XGS taken out of the coprocessor.
 Plugin Changelog
 ================
 
+1.0.9
+
+* The exceptions and the addresses never blocked can be typed in
+
 1.0.8
 
 * Apply says in red why the rules or a list did not load: a reload that
