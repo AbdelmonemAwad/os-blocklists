@@ -449,6 +449,9 @@
 
         mapDataToFormUI({'frm_general': '/api/blocklists/settings/get', 'frm_categories': '/api/blocklists/settings/get',
                          'frm_policies': '/api/blocklists/settings/get'}).done(function () {
+            /* the fields that hold a list typed in - the exceptions, the addresses never blocked: until
+               OPNsense's script has made them ready they are a bare list that takes no typing */
+            formatTokenizersUI();
             $('.selectpicker').selectpicker('refresh');
         });
 
