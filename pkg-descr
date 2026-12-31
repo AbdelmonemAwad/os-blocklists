@@ -10,6 +10,13 @@ address are cut, and on a Sophos XGS taken out of the coprocessor.
 Plugin Changelog
 ================
 
+1.0.9
+
+* Exceptions, on the Web categories tab, and Never block, on the
+  Settings tab, take what is typed in them. They stood as bare lists,
+  and an entry could be put in by the links Text and Paste beside them
+  alone
+
 1.0.8
 
 * Apply says in red why the rules or a list did not load: a reload that
