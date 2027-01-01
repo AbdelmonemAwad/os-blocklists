@@ -12,7 +12,15 @@ Plugin Changelog
 
 1.0.10
 
-* What the lists hold and what the cuts did is said in the page's language
+* What each list holds, what a cut did and how ThreatFox was fetched is
+  said in the page's language. It was an English sentence in every
+  language. The Arabic comes with the next release of opnsense-arabic
+* Open connections calls a list by its name and no longer by its alias
+* With the interface in Arabic a figure stays behind its label. In "IPS:
+  1" the 1 was drawn before the name
+* The folder of the menu entry can be read by every user after an
+  install from a page too. A web GUI that runs as another user than root
+  would not have shown the entry
 
 1.0.9
 

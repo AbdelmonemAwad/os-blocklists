@@ -26,7 +26,8 @@
 
 Block lists in one place: addresses, DNS names, UT1's web categories - for every client, and since 2026-11-19 by user, for the users User Identity (os-useridentity) names - countries and JA4 fingerprints of TLS clients, gathered into one page - and on a Sophos XGS a cut connection dropped on the coprocessor at once where os-xgs-npu's "Cut in hardware" is on and outbound is blocked too, and else taken out of it with its state (the coprocessor holds no address list of its own to block by - os-xgs-npu's hardware-drop research, issue 519).
 
-> **1.0.9, the latest release (2026-12-31):** the exceptions and the addresses never blocked can be typed in.
+> **1.0.10, the latest release (2027-01-01):** what the lists hold and what the cuts did is said in the page's
+> language. **1.0.9 (2026-12-31):** the exceptions and the addresses never blocked can be typed in.
 > **1.0.8 (2026-12-28):** Apply says what pf did not take, web categories the self-check held off come back
 > as they are chosen, and an install is laid down whole or not at all.
 >
