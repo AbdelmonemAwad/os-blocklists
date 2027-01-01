@@ -64,6 +64,7 @@ import xml.etree.ElementTree as ET
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import config_xml                                                        # noqa: E402
 import safemode                                                          # noqa: E402
+from texts import T, english                                             # noqa: E402
 
 CONFIG = '/conf/config.xml'
 STATE_DIR = '/var/db/os-blocklists/cut'
@@ -259,10 +260,10 @@ def unwatched_entries(watched):
 
 
 def dropped_said(n):
-    """The hardware step's count as the summary's message says it."""
+    """The hardware step's count as the summary's line says it, a T()."""
     if n == UNKNOWN:
-        return 'how many were dropped in hardware now is not known (the system log says why)'
-    return f'{n} dropped in hardware now'
+        return T('how many were dropped in hardware now is not known (the system log says why)')
+    return T('%s dropped in hardware now', n)
 
 
 def outbound_blocked(path=None):
@@ -291,6 +292,19 @@ def owned(path=FEEDS):
             names.update(PREFIX + key for key in json.load(fh))
     except (OSError, ValueError, TypeError):
         pass
+    return names
+
+
+def titles(path=FEEDS):
+    """{alias: what the page calls the list}: its publisher's own name from feeds.json, a text of the page's for
+    what the IPS drops and for the countries."""
+    names = {PREFIX + 'countries': T('Countries')}
+    try:
+        with open(path, encoding='utf-8') as fh:
+            names.update((PREFIX + key, feed['name']) for key, feed in json.load(fh).items())
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        pass
+    names[PREFIX + 'ids'] = T('IPS drops')
     return names
 
 
@@ -464,7 +478,7 @@ def run():
     for name in lists:
         now = table_entries(name)
         if now is None:
-            summary['lists'][name] = {'error': 'no pf table by this name - is the alias loaded?'}
+            summary['lists'][name] = {'error': T('no pf table by this name - is the alias loaded?')}
             continue
         before = load(snapshot_path(name), None)
         kept[name] = None if before is None else set(before)
@@ -534,9 +548,9 @@ def run():
             save(snapshot_path(name), sorted(seen))
         info = summary['lists'][name]
         if unread and added[name]:
-            info['error'] = 'the open connections could not be read, tried again at the next run'
+            info['error'] = T('the open connections could not be read, tried again at the next run')
             log(f"{name}: {info['added']} new entr{'y' if info['added'] == 1 else 'ies'} of {info['entries']}, "
-                f"nothing cut: {info['error']}")
+                f"nothing cut: {english(info['error'])}")
         elif info.get('added') or info.get('cut'):
             log(f"{name}: {info['added']} new entr{'y' if info['added'] == 1 else 'ies'} of {info['entries']}, "
                 f"{info['cut']} open connection{'' if info['cut'] == 1 else 's'} cut")
@@ -547,27 +561,31 @@ def run():
     for name, info in summary['lists'].items():
         totals[name] = totals.get(name, 0) + info.get('cut', 0)
     summary['totals'] = totals
+    said = []
     if rules_off:
-        summary['message'] = 'cut when listed: nothing is cut, the self-check switched the block rules off'
+        said.append(T('nothing is cut, the self-check switched the block rules off'))
     elif not read:
-        summary['message'] = 'cut when listed: config.xml could not be read'
+        said.append(T('config.xml could not be read'))
     elif not lists:
-        summary['message'] = 'cut when listed: no list watched'
+        said.append(T('no list watched'))
     else:
-        parts = []
+        names = titles()
         for name in lists:
             info = summary['lists'].get(name, {})
-            parts.append(f"{name} ({info['error']})" if 'error' in info else
-                         f"{name} ({info['entries']} entries, {info['cut']} cut now, {totals.get(name, 0)} in all)")
-        summary['message'] = 'cut when listed: ' + ', '.join(parts)
+            title = names.get(name, name)
+            said.append(T('%s (%s)', title, info['error']) if 'error' in info else
+                        T('%s - %s entries, %s cut now, %s in all', title, format(info['entries'], ','),
+                          format(info['cut'], ','), format(totals.get(name, 0), ',')))
         if 'dropped' in summary:
-            summary['message'] += '; ' + dropped_said(summary['dropped'])
+            said.append(dropped_said(summary['dropped']))
     if lists or rules_off:
         if summary.get('released') == UNKNOWN:
-            summary['message'] += ('; how many were handed back from hardware now is not known, tried again at '
-                                   'the next run')
+            said.append(T('how many were handed back from hardware now is not known, tried again at the next run'))
         elif summary.get('released'):
-            summary['message'] += '; %d handed back from hardware now' % summary['released']
+            said.append(T('%s handed back from hardware now', summary['released']))
+    # the page's line, said in the page's language (BlockLists::text()), and the same as English
+    summary['said'] = said
+    summary['message'] = 'cut when listed: ' + english(said)
     save(STATUS, summary)
     return summary
 

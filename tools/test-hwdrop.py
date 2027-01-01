@@ -52,6 +52,8 @@ import cut          # noqa: E402
 import ja4_cut      # noqa: E402
 
 cut.safemode.RECORD = ''    # nothing switched off by the self-check, wherever this runs
+SOURCE = os.path.join(os.path.dirname(HERE), 'src', 'opnsense', 'scripts', 'blocklists', 'i18n', 'ui', 'source.json')
+JA4_SETTINGS = ja4_cut.settings     # the script's own: the runs below give it their own list
 
 FAILED = []
 CHECKS = [0]
@@ -62,6 +64,29 @@ def check(ok, what):
     if not ok:
         FAILED.append(what)
         print('FAIL ' + what)
+
+
+def msgids(value):
+    """Every msgid in a line for the page, a T() in another's arguments too; what is no T(), as itself."""
+    found = []
+    for item in value if isinstance(value, list) else [value]:
+        if isinstance(item, dict) and set(item) == {'text', 'args'}:
+            found.append(item['text'])
+            for arg in item['args']:
+                if isinstance(arg, (dict, list)):
+                    found += msgids(arg)
+        else:
+            found.append((item,))
+    return found
+
+
+def line_checked(said, message, prefix, what):
+    """A run's line for the page: each text a T() of the catalogue, and the message the same in English."""
+    with open(SOURCE, encoding='utf-8') as fh:
+        catalogued = set(json.load(fh))
+    bare = [m for m in msgids(said) if m not in catalogued]
+    check(said and not bare, '%s: every text of the page\'s line is catalogued: %r' % (what, bare or said))
+    check(message == prefix + cut.english(said), '%s: the message, the same in English: %s' % (what, message))
 
 
 # result: a count, None (raises), 'slow' (pages through a flow table of EVENTS.conns connections,
@@ -216,6 +241,7 @@ def cut_run(tmp, hwdrop_path, result):
     EVENTS.probe = ['203.0.113.5', '198.51.100.7', '192.0.2.200']
     path_before = list(sys.path)
     summary = cut.run()
+    line_checked(summary['said'], summary['message'], 'cut when listed: ', 'cut.py')
     check(sys.path == path_before, 'cut.py: the module search path is as it was')
     no_signal('cut.py, %r' % (result,))
     return summary, list(EVENTS.events)
@@ -356,6 +382,7 @@ def release_run(state, tables, hwdrop_path, result, watched=None, fails=None):
     EVENTS.events[:], EVENTS.result, EVENTS.lock[:] = [], result, []
     EVENTS.probe = ['203.0.113.5', '198.51.100.7', '192.0.2.200']
     summary = cut.run()
+    line_checked(summary['said'], summary['message'], 'cut when listed: ', 'cut.py')
     return summary, list(EVENTS.events)
 
 
@@ -550,6 +577,7 @@ def ja4_once(tmp, hwdrop_path, result, fails=None):
     summary = w.once()
     check(sys.path == path_before, 'ja4_cut.py: the module search path is as it was')
     no_signal('ja4_cut.py, %r' % (result,))
+    line_checked(w.said(summary), w.message(summary), 'cut by TLS fingerprint: ', 'ja4_cut.py')
     return w, summary, list(EVENTS.events)
 
 
@@ -646,8 +674,11 @@ def test_ja4_minute(tmp):
                 summary['dropped'] = self.counts.pop(0)
             return summary
 
+        def said(self, summary):
+            return [ja4_cut.dropped_said(summary['dropped'])] if 'dropped' in summary else []
+
         def message(self, summary):
-            return 'cut by TLS fingerprint: ' + (ja4_cut.dropped_said(summary['dropped']) if 'dropped' in summary else '')
+            return 'cut by TLS fingerprint: ' + ja4_cut.english(self.said(summary))
 
         def save(self):
             pass
@@ -724,6 +755,48 @@ def test_rules_off(tmp, fake):
         cut.safemode.RECORD = saved
 
 
+def test_said(tmp):
+    """The page's lines, what the runs above do not meet: each list called by its publisher's name, what the IPS
+    drops and the countries by a text; the JA4 line without a fingerprint, without a log, with the Intrusion
+    Detection off and with an entry that is none."""
+    names = cut.titles()
+    check(names['blocklists_spamhaus_drop'] == 'Spamhaus DROP (IPv4)' and names['blocklists_ids'] == cut.T('IPS drops')
+          and names['blocklists_countries'] == cut.T('Countries') and set(names) == cut.owned(),
+          'cut.py: what the page calls each list: %r' % (names,))
+    check(cut.titles(os.path.join(tmp, 'absent.json')) == {'blocklists_countries': cut.T('Countries'),
+                                                            'blocklists_ids': cut.T('IPS drops')},
+          'cut.py: no feeds.json: the two of its own, the others then by their alias')
+    w = ja4_cut.Watch()
+    w.listed, w.problem, w.bad = [], None, ['ja4-of-nothing']
+    want = [ja4_cut.T('no fingerprint listed'), ja4_cut.T('not a JA4 fingerprint: %s', 'ja4-of-nothing')]
+    check(w.said({}) == want, 'ja4_cut.py: none listed, one entry that is none: %r' % (w.said({}),))
+    line_checked(w.said({}), w.message({}), 'cut by TLS fingerprint: ', 'ja4_cut.py, none listed')
+    w.listed, w.bad, w.status = [FP], [], {'totals': {FP: 3, 'another': 9}}
+    check(w.said({'connections': 1}) == [ja4_cut.T('fingerprints listed: %s', 1),
+                                         ja4_cut.T('%s connections cut now, %s in all', 1, 3)],
+          'ja4_cut.py: one listed, its own total only: %r' % (w.said({'connections': 1}),))
+    config = os.path.join(tmp, 'said.xml')
+    saved, ja4_cut.CONFIG = ja4_cut.CONFIG, config
+    try:
+        for ids, text in (('<enabled>0</enabled>', 'Intrusion Detection is off'),
+                          ('<enabled>1</enabled>', 'the Intrusion Detection does not log TLS'),
+                          ('<enabled>1</enabled><eveLog><tls><enable>1</enable><custom>sni</custom></tls></eveLog>',
+                           "the Intrusion Detection's TLS log has no JA4")):
+            with open(config, 'w') as fh:
+                fh.write('<opnsense><OPNsense><IDS><general>%s</general></IDS><BlockLists><general><ja4>%s</ja4>'
+                         '</general></BlockLists></OPNsense></opnsense>' % (ids, FP))
+            listed, problem, bad, on = JA4_SETTINGS()
+            check((listed, problem, bad, on) == ([FP], ja4_cut.T(text), [], True), 'ja4_cut.py: %s: %r' % (text, problem))
+            w.problem = problem
+            line_checked(w.said({}), w.message({}), 'cut by TLS fingerprint: ', 'ja4_cut.py, ' + text)
+            check(w.said({})[-1] == ja4_cut.T(text), 'ja4_cut.py: and its line says so')
+        os.unlink(config)
+        check(JA4_SETTINGS()[1] == ja4_cut.UNREAD == ja4_cut.T('config.xml could not be read'),
+              'ja4_cut.py: config.xml away: said as a text of the catalogue')
+    finally:
+        ja4_cut.CONFIG = saved
+
+
 def main():
     tmp = tempfile.mkdtemp(prefix='blocklists-hwdrop-')
     try:
@@ -745,6 +818,7 @@ def main():
         test_ja4(runs, fake)
         if hasattr(sys.modules['fcntl'], 'flock'):
             test_ja4_minute(tmp)
+        test_said(tmp)
         check(threading.active_count() == 1, 'no thread left running at the end (%d)' % threading.active_count())
     finally:
         settle(cut)

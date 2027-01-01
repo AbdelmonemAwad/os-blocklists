@@ -35,6 +35,11 @@
     .bl-bar { padding: 10px 15px; }
     .bl-bar .pull-right > * { margin-inline-start: 6px; }
     .bl-note { padding: 0 15px 10px; }
+    /* what a script says of itself begins anew behind its label: "ThreatFox: 1,234" and "IPS: 1" on an Arabic page
+       were one run from left to right, and the number was read before the name */
+    span[id^="bl-"] { unicode-bidi: isolate; }
+    /* an estimate begins as its own letters do: on an Arabic page "~ 3.5 GiB" had its sign at the far end */
+    .tabulator-cell[tabulator-field="memory"] { unicode-bidi: plaintext; text-align: -webkit-match-parent; text-align: match-parent; }
     /* A grid whose columns fill the width shows a one-pixel sideways bar when no vertical one takes
        the difference; wide screens never need to scroll it sideways. */
     @media (min-width: 768px) {

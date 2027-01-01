@@ -158,7 +158,7 @@ def main():
     threatfox = {
         'chosen': 'threatfox' in ((general.findtext('feeds') if general is not None else '') or '').split(','),
         'key': bool(((general.findtext('threatfox_key') if general is not None else '') or '').strip()),
-        'message': str(fetched.get('message') or '') if isinstance(fetched, dict) else '',
+        'message': (fetched.get('said') or str(fetched.get('message') or '')) if isinstance(fetched, dict) else '',
     }
 
     # UT1's web categories (2026-11-19): the Web categories tab's rows and line
