@@ -109,6 +109,14 @@ def main():
             'chosen': True, 'key': True, 'message': '4 addresses, from the whole export fetched 2026-11-17 09:58 UTC'},
             'status: ThreatFox chosen, a key saved, its line: %r' % (json.loads(out.getvalue()).get('threatfox'),))
         check(FAKE_KEY not in out.getvalue(), 'status: the key itself never in the page\'s answer')
+        # threatfox.py's line as texts of the catalogue: given to the controller, which says them in the page's language
+        said = [status.categories.T('%s addresses, from the whole export fetched %s', '4', '2026-11-17 09:58 UTC')]
+        with open(status.THREATFOX_STATUS, 'w') as fh:
+            json.dump({'said': said, 'message': '4 addresses, from the whole export fetched 2026-11-17 09:58 UTC'}, fh)
+        out = io.StringIO()
+        with redirect_stdout(out):
+            status.main()
+        check(json.loads(out.getvalue())['threatfox']['message'] == said, 'status: its line, where it is given as texts')
         with open(config, 'w') as fh:
             fh.write(CONFIG.replace('<direction>both</direction>', '<direction>both</direction><feeds>threatfox</feeds>'
                                     '<threatfox_key> </threatfox_key>'))
@@ -147,6 +155,11 @@ def main():
           'the page: the note shown only where a list\'s "from inside" rule is loaded')
     check('counts the packets of devices inside' in volt and 'counts the devices inside' not in volt,
           'the page: the note counts packets, not devices')
+
+    check('span[id^="bl-"] { unicode-bidi: isolate; }' in volt,
+          'the page: a script\'s line begins anew behind its label, so an Arabic page reads "ThreatFox: 1,234" in order')
+    check('.tabulator-cell[tabulator-field="memory"] { unicode-bidi: plaintext; ' in volt,
+          'the page: an estimate begins as its own letters do, so an Arabic page shows "~ 3.5 GiB" in order')
 
     shown = volt.find('id="bl-rules-off"')
     check(shown != -1 and 'display: none' in volt[shown:shown + 120] and volt.find('<div id="lists"') < shown < volt.find('id="grid-lists"'),

@@ -99,9 +99,10 @@ import urllib.request
 import xml.etree.ElementTree as ET
 import zlib
 
-import clock        # beside this script, and the two below; they import nothing of the plugin's
+import clock        # beside this script, and the three below; they import nothing of the plugin's
 import config_xml
 import safemode
+from texts import T, english
 
 CONFIG = '/conf/config.xml'
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -155,11 +156,6 @@ EXCEPTION = re.compile(r'^(?=.{1,253}\Z)([a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9_])?\.
 TEXT = re.compile(r'[^\x20-\x7e\u00a0-\uffff]')
 
 
-def T(text, *args):
-    """A text for the page: a msgid of the catalogue and what fills its %s, each a value or a T()."""
-    return {'text': text, 'args': list(args)}
-
-
 # what the page says of a part the self-check switched off (selfcheck.py, safemode.py; 2026-12-01): the web
 # categories here, what the IPS drops in ids_list.py
 SAFE_MODE = T('switched off by the self-check: something it relies on in OPNsense changed. It is switched on again when a later check passes: every hour, and at the next boot or update.')
@@ -169,19 +165,6 @@ def data_text(text):
     """A text of categories.json for the page - a category's name, description or reason - as a T()
     whose msgid is not a literal here: tools/check-strings.py takes those from categories.json."""
     return {'text': str(text or ''), 'args': []}
-
-
-def english(value):
-    """A T(), or a list of them (one line, '; ' between), as English: for the log and the command line."""
-    if isinstance(value, list):
-        return '; '.join(english(v) for v in value)
-    if isinstance(value, dict) and isinstance(value.get('text'), str):
-        args = tuple(english(a) for a in (value.get('args') or []))
-        try:
-            return value['text'] % args
-        except (TypeError, ValueError):
-            return value['text']
-    return str(value)
 
 
 class Failed(Exception):

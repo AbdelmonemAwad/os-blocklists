@@ -92,9 +92,9 @@ if os.path.exists(os.path.join(scripts, 'alerts.py')):
 
 # The page's texts that come from the scripts, the model and a data file rather than from a .volt
 # (2026-11-19): the msgids of T('...') in the scripts (categories.py, lookup.py), which the page's
-# controller translates (BlockLists::text()); those of gettext('...') in the plugin's PHP; and the web
-# categories' names, descriptions and reasons in categories.json, which the field and the controller
-# translate. Read from the source itself, as the mail's are, so there is no second list to forget; one
+# controller translates (BlockLists::text()); those of gettext('...') in the plugin's PHP; the web
+# categories' names, descriptions and reasons in categories.json and what each list of feeds.json holds,
+# which the field and the controller translate. Read from the source itself, as the mail's are, so there is no second list to forget; one
 # not catalogued is fatal, as it would reach an Arabic page in English with nothing else to say so.
 SCRIPT_T = re.compile(r"""\bT\(\s*('(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*")""")
 PHP_GETTEXT = re.compile(r"""\bgettext\(\s*'((?:[^'\\]|\\.)*)'\s*[,)]""")
@@ -108,6 +108,8 @@ for path in sorted(glob.glob('src/opnsense/mvc/app/**/*.php', recursive=True)):
 for path in sorted(glob.glob(base + '*/categories.json')):
     for entry in (json.load(open(path, encoding='utf-8')).get('categories') or {}).values():
         code.update(entry.get(k) for k in ('name', 'description', 'refused') if entry.get(k))
+for path in sorted(glob.glob(base + '*/feeds.json')):        # what each list holds, as the Lists tab says it
+    code.update(entry.get('what') for entry in json.load(open(path, encoding='utf-8')).values())
 code.discard('')
 coded = sorted(code - src)
 
@@ -136,7 +138,7 @@ for key in uncatalogued:
 print('the mail says this and the page no longer does: %d' % len(drifted))
 for key in drifted:
     print('   ! ' + key[:100])
-print('from the scripts, the PHP and categories.json (%d) but not catalogued: %d' % (len(code), len(coded)))
+print('from the scripts, the PHP, categories.json and feeds.json (%d) but not catalogued: %d' % (len(code), len(coded)))
 for key in coded:
     print('   + ' + key[:100])
 

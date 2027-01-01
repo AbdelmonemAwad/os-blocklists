@@ -69,9 +69,10 @@ from datetime import datetime
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import config_xml                                                        # noqa: E402
+from texts import T, english                                             # noqa: E402
 
 CONFIG = '/conf/config.xml'
-UNREAD = 'config.xml could not be read'     # settings()'s problem: what is listed is not known
+UNREAD = T('config.xml could not be read')  # settings()'s problem: what is listed is not known
 EVE = '/var/log/suricata/eve.json'
 STATE_DIR = '/var/db/os-blocklists/ja4'
 STATUS = os.path.join(STATE_DIR, 'status.json')
@@ -231,15 +232,15 @@ def drop_in_hardware(groups):
 
 
 def dropped_said(n):
-    """The hardware step's count as the summary's message says it."""
+    """The hardware step's count as the summary's line says it, a T()."""
     if n == UNKNOWN:
-        return 'how many were dropped in hardware now is not known (the system log says why)'
-    return f'{n} dropped in hardware now'
+        return T('how many were dropped in hardware now is not known (the system log says why)')
+    return T('%s dropped in hardware now', n)
 
 
 def settings():
-    """(the fingerprints listed, what is wrong with the IDS's TLS log for this, entries not read,
-    whether Block Lists is on)."""
+    """(the fingerprints listed, what is wrong with the IDS's TLS log for this - a T() or None -, entries
+    not read, whether Block Lists is on)."""
     try:
         root = config_xml.root(CONFIG)
     except (OSError, ET.ParseError):
@@ -261,11 +262,11 @@ def settings():
     ids = root.find('OPNsense/IDS/general')
     problem = None
     if ids is None or (ids.findtext('enabled') or '0') != '1':
-        problem = 'Intrusion Detection is off'
+        problem = T('Intrusion Detection is off')
     elif (ids.findtext('eveLog/tls/enable') or '0') != '1':
-        problem = 'the Intrusion Detection does not log TLS'
+        problem = T('the Intrusion Detection does not log TLS')
     elif 'ja4' not in (ids.findtext('eveLog/tls/custom') or '').split(','):
-        problem = 'the Intrusion Detection\'s TLS log has no JA4'
+        problem = T("the Intrusion Detection's TLS log has no JA4")
     return listed, problem, bad, True
 
 
@@ -427,7 +428,7 @@ class Watch:
         try:
             info = os.stat(EVE)
         except OSError:
-            summary['error'] = 'no Suricata log at ' + EVE
+            summary['error'] = T('no Suricata log at %s', EVE)
             return summary
         same_file = st.get('inode') == info.st_ino and st.get('offset', 0) <= info.st_size
         known = st.get('offset', 0) if same_file else 0
@@ -453,7 +454,7 @@ class Watch:
         except (OSError, subprocess.SubprocessError):
             text = None
         if text is None:
-            summary['error'] = 'pfctl -ss could not be read'
+            summary['error'] = T('the open connections could not be read: nothing is cut')
             log(f"{len(matched)} connection{'' if len(matched) == 1 else 's'} with a listed fingerprint "
                 "not cut: pfctl -ss could not be read")
             return summary
@@ -482,23 +483,27 @@ class Watch:
             self.save()
         return summary
 
-    def message(self, summary):
+    def said(self, summary):
+        """The page's line, a list of T()."""
         if 'error' in summary:
-            text = summary['error']
+            parts = [summary['error']]
         elif not self.listed:
-            text = 'no fingerprint listed'
+            parts = [T('no fingerprint listed')]
         else:
-            n = len(self.listed)
-            text = (f"{n} fingerprint{'' if n == 1 else 's'} listed, "
-                    f"{summary.get('connections', 0)} connection{'' if summary.get('connections', 0) == 1 else 's'} cut now, "
-                    f"{sum(self.status.get('totals', {}).get(f, 0) for f in self.listed)} in all")
+            parts = [T('fingerprints listed: %s', len(self.listed)),
+                     T('%s connections cut now, %s in all', summary.get('connections', 0),
+                       sum(self.status.get('totals', {}).get(f, 0) for f in self.listed))]
         if 'dropped' in summary:
-            text += '; ' + dropped_said(summary['dropped'])
+            parts.append(dropped_said(summary['dropped']))
         if self.listed and self.problem:
-            text += ' - ' + self.problem
+            parts.append(self.problem)
         if self.bad:
-            text += ' - not a JA4 fingerprint: ' + ', '.join(self.bad[:3])
-        return 'cut by TLS fingerprint: ' + text
+            parts.append(T('not a JA4 fingerprint: %s', ', '.join(self.bad[:3])))
+        return parts
+
+    def message(self, summary):
+        """The same as English, for the command line."""
+        return 'cut by TLS fingerprint: ' + english(self.said(summary))
 
     def save(self):
         save(STATUS, self.status)
@@ -577,6 +582,7 @@ def main(argv):
         summary['cut'], summary['connections'] = cut, conns
         if dropped is not None:
             summary['dropped'] = dropped
+        summary['said'] = w.said(summary)
         summary['message'] = w.message(summary)
         w.status['last'] = summary
         w.save()

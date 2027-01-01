@@ -452,6 +452,47 @@ namespace {
         && $status['policies']['sni']['problem'] === '' && $status['categories']['users']['problem'] === 'UI OFF'
         && $status['policies']['dns']['problem'] === 'DCS',
         'status: the policies\' texts made the page\'s language, the DNS part\'s warning too: ' . json_encode($status['policies']));
+
+    /* the cuts' last runs, the JA4 tab's problem, ThreatFox's line and the Lists tab's rows in the page's language */
+    $lists = [['name' => 'blocklists_ids', 'description' => 'Block Lists: IPS drops', 'what' => 'WHAT IPS'],
+              ['name' => 'blocklists_countries', 'description' => 'Block Lists: countries'],
+              ['name' => 'blocklists_feodo', 'description' => 'Block Lists: abuse.ch Feodo Tracker', 'what' => 'WHAT FEODO']];
+    \OPNsense\Core\Backend::$answers['blocklists status'] = json_encode(['lists' => $lists,
+        'cut' => ['on' => true, 'last' => ['message' => 'ENGLISH', 'said' => [
+            $t('%s - %s entries, %s cut now, %s in all', $t('IPS drops'), '1', '0', '4'),
+            $t('%s - %s entries, %s cut now, %s in all', 'CINS Army', '15,000', '0', '0')]]],
+        'ja4' => ['listed' => [], 'problem' => $t('Intrusion Detection is off'),
+                  'last' => ['last' => ['message' => 'ENGLISH', 'said' => [$t('no fingerprint listed')]]]],
+        'threatfox' => ['chosen' => true, 'message' => [$t('nothing fetched yet'), $t("pf's table not filled: %s", 'pfctl: no')]]]);
+    $GLOBALS['translations'] = ['IPS drops' => 'IPS-AR', 'Countries' => 'COUNTRIES-AR', 'WHAT IPS' => 'WHAT-AR',
+                                '%s - %s entries, %s cut now, %s in all' => '%s|%s|%s|%s', 'no fingerprint listed' => 'NONE-AR',
+                                'Intrusion Detection is off' => 'OFF-AR', 'nothing fetched yet' => 'NOT YET-AR'];
+    $controller = new class extends \OPNsense\BlockLists\Api\ServiceController {
+        public function searchRecordsetBase($rows)
+        {
+            return $rows;
+        }
+    };
+    $status = $controller->statusAction();
+    check($status['cut']['last']['message'] === 'IPS-AR|1|0|4; CINS Army|15,000|0|0' && $status['ja4']['problem'] === 'OFF-AR'
+        && $status['ja4']['last']['last']['message'] === 'NONE-AR'
+        && $status['threatfox']['message'] === "NOT YET-AR; pf's table not filled: pfctl: no",
+        'status: what the cuts and ThreatFox say, in the page\'s language: '
+        . json_encode([$status['cut'], $status['ja4'], $status['threatfox']]));
+    check(array_map(fn($r) => [$r['list'], $r['what']], $controller->searchListsAction()) ===
+          [['IPS-AR', 'WHAT-AR'], ['COUNTRIES-AR', ''], ['abuse.ch Feodo Tracker', 'WHAT FEODO']],
+        'lists: each by its publisher\'s name, what the IPS drops, the countries and what each holds in the page\'s language: '
+        . json_encode($controller->searchListsAction()));
+    /* a record of a release before this one has the message alone; an answer that could not be read stays as it is */
+    \OPNsense\Core\Backend::$answers['blocklists status'] = json_encode(['cut' => ['on' => true, 'last' => ['message' => 'ENGLISH']],
+        'ja4' => ['listed' => [], 'problem' => null, 'last' => []], 'threatfox' => ['message' => 'ENGLISH TOO']]);
+    $status = $controller->statusAction();
+    check($status['cut']['last']['message'] === 'ENGLISH' && $status['ja4']['problem'] === '' && $status['threatfox']['message'] === 'ENGLISH TOO',
+        'status: a record with the message alone: shown as it is: ' . json_encode($status));
+    \OPNsense\Core\Backend::$answers['blocklists status'] = '';
+    $status = $controller->statusAction();
+    check(isset($status['error']) && !isset($status['cut']) && !isset($status['ja4']) && !isset($status['threatfox']),
+        'status: no answer: said, and nothing made up beside it: ' . json_encode($status));
     $GLOBALS['translations'] = [];
     \OPNsense\Core\Backend::$answers['blocklists apply'] = json_encode(['status' => 'ok', 'changes' => []]);
     \OPNsense\Core\Backend::$answers['filter reload skip_alias'] = 'OK';

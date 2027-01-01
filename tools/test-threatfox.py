@@ -256,7 +256,15 @@ def run(now, apply=False):
 
 
 def status():
-    return threatfox.load(threatfox.STATUS, {})
+    """The record kept, its line for the page looked at each time: every text a T() of the catalogue, and the
+    message the same in English."""
+    kept = threatfox.load(threatfox.STATUS, {})
+    if 'message' in kept:
+        bare = [t for t in kept.get('said') or [None] if not (isinstance(t, dict) and t.get('text') in CATALOGUED)]
+        if bare or threatfox.english(kept['said']) != kept['message']:
+            check(False, 'the page\'s line: each text catalogued, the message the same in English: %r, %s'
+                  % (bare or kept['said'], kept['message']))
+    return kept
 
 
 def table(pf):
@@ -267,6 +275,9 @@ def at(*when):
     return calendar.timegm(when + (0,) * (6 - len(when)))
 
 
+with open(os.path.join(os.path.dirname(os.path.abspath(threatfox.__file__)), 'i18n', 'ui', 'source.json'),
+          encoding='utf-8') as _fh:
+    CATALOGUED = set(json.load(_fh))
 T0 = at(2026, 11, 17, 9, 58)
 HOUR = 3600
 threatfox.clock.WRITTEN = T0 - 24 * HOUR    # the plugin installed the day before
@@ -657,7 +668,7 @@ def test_kept():
     one = HEADER_ONLY + '"2026-11-17 09:00:00", "1", "192.0.2.5:443", "ip:port", "botnet_cc"\n'
     net.answers = {'full.csv.zip': zipped(one)}
     run(T0)
-    check(table(pf) == {'192.0.2.5'} and status()['message'] == '1 address, from the whole export fetched '
+    check(table(pf) == {'192.0.2.5'} and status()['message'] == '1 addresses, from the whole export fetched '
           '2026-11-17 09:58 UTC', 'a state file of another shape: started again; one address: ' + status()['message'])
 
 

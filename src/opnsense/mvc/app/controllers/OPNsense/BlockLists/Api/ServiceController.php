@@ -30,7 +30,8 @@ class ServiceController extends ApiControllerBase
     }
 
     /**
-     * a msgid of categories.json (a category's name or description) translated, or '' kept ''
+     * a msgid of categories.json (a category's name or description) or of feeds.json (what a list holds)
+     * translated, or '' kept ''
      */
     private function catalogued($text)
     {
@@ -39,12 +40,26 @@ class ServiceController extends ApiControllerBase
     }
 
     /**
-     * the page's status; the web categories' line made a text of the page's language (BlockLists::text())
+     * the page's status; each line a script says of itself made a text of the page's language (BlockLists::text())
      */
     public function statusAction()
     {
         $status = $this->json('status');
         $status['rules'] = BlockLists::text($status['rules'] ?? '');
+        /* the cuts' last runs: `said` is the line for the page, `message` the same as English - and alone in a
+           record written before a release that says it, until the minute's run writes the next */
+        if (is_array($status['cut']['last']['said'] ?? null)) {
+            $status['cut']['last']['message'] = BlockLists::text($status['cut']['last']['said']);
+        }
+        if (is_array($status['ja4'] ?? null)) {
+            $status['ja4']['problem'] = BlockLists::text($status['ja4']['problem'] ?? '');
+            if (is_array($status['ja4']['last']['last']['said'] ?? null)) {
+                $status['ja4']['last']['last']['message'] = BlockLists::text($status['ja4']['last']['last']['said']);
+            }
+        }
+        if (is_array($status['threatfox'] ?? null)) {
+            $status['threatfox']['message'] = BlockLists::text($status['threatfox']['message'] ?? '');
+        }
         if (isset($status['categories']) && is_array($status['categories'])) {
             $status['categories']['message'] = BlockLists::text($status['categories']['message'] ?? []);
             unset($status['categories']['rows'], $status['categories']['refused']);
@@ -83,13 +98,15 @@ class ServiceController extends ApiControllerBase
     {
         $rows = [];
         foreach (($this->json('status')['lists'] ?? []) as $list) {
+            $name = (string)($list['name'] ?? '');
             $proto = (string)($list['proto'] ?? '');
             $rows[] = [
-                'name' => (string)($list['name'] ?? ''),
-                /* a publisher's list by its own name; what the IPS drops (ff-10) by a text translated */
-                'list' => ($list['name'] ?? '') === 'blocklists_ids' ? gettext('IPS drops') :
-                    preg_replace('/^Block Lists: /', '', (string)($list['description'] ?? '')),
-                'what' => (string)($list['what'] ?? ''),
+                'name' => $name,
+                /* a publisher's list by its own name; what the IPS drops and the countries by a text translated */
+                'list' => $name === 'blocklists_ids' ? gettext('IPS drops') :
+                    ($name === 'blocklists_countries' ? gettext('Countries') :
+                        preg_replace('/^Block Lists: /', '', (string)($list['description'] ?? ''))),
+                'what' => $this->catalogued($list['what'] ?? ''),
                 'terms' => (string)($list['terms'] ?? ''),
                 'proto' => $proto !== '' ? $proto : 'IPv4, IPv6',
                 'enabled' => !empty($list['enabled']),

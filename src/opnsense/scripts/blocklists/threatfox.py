@@ -83,6 +83,7 @@ import zipfile
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import clock                                                             # noqa: E402
 import config_xml                                                        # noqa: E402
+from texts import T, english                                             # noqa: E402
 
 CONFIG = '/conf/config.xml'
 FEEDS = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'feeds.json')
@@ -138,14 +139,14 @@ NEVER = [network(n) for n in (
     '::/128', '::1/128', '::ffff:0:0/96', 'fc00::/7', 'fe80::/10', 'ff00::/8')]
 
 NOT_READY = {
-    'unread': 'config.xml could not be read: nothing fetched',
-    'off': 'Block Lists is off: nothing fetched',
-    'not chosen': 'ThreatFox is not chosen: nothing fetched',
-    'no alias': 'its alias is not there yet, Apply makes it: nothing fetched',
-    'alias off': 'its alias is switched off: nothing fetched',
-    'not external': 'its alias is not an external one, Apply makes it one: nothing fetched',
-    'no key': 'no abuse.ch Auth-Key saved: nothing fetched',
-    'bad key': 'abuse.ch Auth-Key saved is not one (letters, digits, . _ ~ -): nothing fetched',
+    'unread': T('config.xml could not be read: nothing fetched'),
+    'off': T('Block Lists is off: nothing fetched'),
+    'not chosen': T('ThreatFox is not chosen: nothing fetched'),
+    'no alias': T('its alias is not there yet, Apply makes it: nothing fetched'),
+    'alias off': T('its alias is switched off: nothing fetched'),
+    'not external': T('its alias is not an external one, Apply makes it one: nothing fetched'),
+    'no key': T('no abuse.ch Auth-Key saved: nothing fetched'),
+    'bad key': T('abuse.ch Auth-Key saved is not one (letters, digits, . _ ~ -): nothing fetched'),
 }
 
 _secrets = []       # the Auth-Key read, taken out of every text written or printed (scrub())
@@ -590,30 +591,35 @@ def fetch(which, key, now, status):
 
 
 def describe(status, entries):
-    """The page's line: what the list holds and from when, and what failed last."""
+    """The page's line, a list of T(): what the list holds and from when, and what failed last. Why a download
+    failed stays as the system or abuse.ch gave it."""
     full, recent = status.get('full') or {}, status.get('recent') or {}
-    parts = []
-    if full.get('ok'):
-        parts.append('the whole export fetched ' + stamp(full['ok']))
-    if recent.get('ok') and recent['ok'] > full.get('ok', 0):
-        parts.append('the recent additions fetched ' + stamp(recent['ok']))
-    text = (f"{entries:,} address{'' if entries == 1 else 'es'}, from " + ' and '.join(parts) if parts
-            else 'nothing fetched yet')
-    if status.get('refused'):
-        text += (f"; abuse.ch refused the Auth-Key at {stamp(status['refused'])} (HTTP "
-                 f"{status.get('refused_code', '?')}): nothing is sent before "
-                 f"{stamp(status['refused'] + REFUSED_WAIT)}, or the next Apply")
+    later = recent.get('ok') and recent['ok'] > full.get('ok', 0)
+    many = format(entries, ',')
+    if full.get('ok') and later:
+        said = [T('%s addresses, from the whole export fetched %s and the recent additions fetched %s', many,
+                  stamp(full['ok']), stamp(recent['ok']))]
+    elif full.get('ok'):
+        said = [T('%s addresses, from the whole export fetched %s', many, stamp(full['ok']))]
+    elif later:
+        said = [T('%s addresses, from the recent additions fetched %s', many, stamp(recent['ok']))]
     else:
-        for which in ('full', 'recent'):
-            st = status.get(which) or {}
-            if st.get('error'):
-                text += f"; the {NAMES[which]} not fetched at {stamp(st['tried'])}: {st['error']}"
-    if entries and any((status.get(w) or {}).get('error') for w in ('full', 'recent')):
-        text += ' - the list is kept'
+        said = [T('nothing fetched yet')]
+    if status.get('refused'):
+        said.append(T('abuse.ch refused the Auth-Key at %s (HTTP %s): nothing is sent before %s, or the next Apply',
+                      stamp(status['refused']), status.get('refused_code', '?'),
+                      stamp(status['refused'] + REFUSED_WAIT)))
+    else:
+        if full.get('error'):
+            said.append(T('the whole export not fetched at %s: %s', stamp(full['tried']), full['error']))
+        if recent.get('error'):
+            said.append(T('the recent additions not fetched at %s: %s', stamp(recent['tried']), recent['error']))
+    if entries and (full.get('error') or recent.get('error')):
+        said.append(T('the list is kept'))
     table = status.get('table') or {}
     if table.get('error'):
-        text += f"; pf's table not filled: {table['error']}"
-    return text
+        said.append(T("pf's table not filled: %s", table['error']))
+    return said
 
 
 def run(now=None, apply=False):
@@ -627,7 +633,8 @@ def run(now=None, apply=False):
     before = json.dumps(status, sort_keys=True)
     if state != 'ready':
         # nothing fetched, and pf's table left as it is: the alias goes with Apply
-        status['message'] = NOT_READY[state]
+        status['said'] = [NOT_READY[state]]
+        status['message'] = english(status['said'])
         if json.dumps(status, sort_keys=True) != before:
             save(STATUS, status)
         return {'run': now, 'ready': False, 'message': status['message']}
@@ -660,7 +667,8 @@ def run(now=None, apply=False):
             said = 'holds the list'
     status['table'] = table
     status['entries'] = len(addresses)
-    status['message'] = describe(status, len(addresses))
+    status['said'] = describe(status, len(addresses))       # the page's line, and the same as English
+    status['message'] = english(status['said'])
     if json.dumps(status, sort_keys=True) != before:
         save(STATUS, status)
     return {'run': now, 'ready': True, 'fetched': fetched, 'entries': len(addresses), 'table': said,
