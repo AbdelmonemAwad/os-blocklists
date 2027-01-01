@@ -10,6 +10,10 @@ address are cut, and on a Sophos XGS taken out of the coprocessor.
 Plugin Changelog
 ================
 
+1.0.10
+
+* What the lists hold and what the cuts did is said in the page's language
+
 1.0.9
 
 * Exceptions, on the Web categories tab, and Never block, on the
