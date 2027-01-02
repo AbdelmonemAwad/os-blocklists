@@ -59,6 +59,19 @@ Block lists in one place: addresses, DNS names, UT1's web categories - for every
 
 <p align="center"><b>Contents:</b> <a href="#what-it-does">What it does</a> &middot; <a href="#beside-os-xgs-npu">Beside os-xgs-npu</a> &middot; <a href="#not-yet-and-why">Not yet, and why</a> &middot; <a href="#what-is-tested">What is tested</a> &middot; <a href="#installation">Installation</a> &middot; <a href="#updates">Updates</a> &middot; <a href="#where-it-fits">Where it fits</a> &middot; <a href="#licence">Licence</a></p>
 
+<p>
+<a href="https://npuforge.org/docs/manual/block-lists/"><picture>
+  <source media="(min-width: 641px) and (prefers-color-scheme: dark)" srcset="https://npuforge.org/readme/tour/os-blocklists-dark.svg">
+  <source media="(min-width: 641px) and (prefers-color-scheme: light)" srcset="https://npuforge.org/readme/tour/os-blocklists-light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="https://npuforge.org/readme/tour/os-blocklists-narrow-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="https://npuforge.org/readme/tour/os-blocklists-narrow-light.svg">
+  <img src="https://npuforge.org/readme/tour/os-blocklists-light.svg" alt="XGS: Block Lists in OPNsense on an XGS 3300, one tab after the other, and under each page what was measured: 16,767 addresses of three lists in pf’s tables; three open connections to one that a list gained were cut; 1.9 ms for the answer 0.0.0.0 to a blocked name: no longer than for a name that is not blocked; 95,180 names of one category in force four seconds after it was chosen on the XGS 3300; 6.0 s from the start of a user’s blocked connection to its last byte: dropped in hardware first; 2 s after its handshake a connection with a listed fingerprint was cut; its request was never answered; 2 to 3 s after the Intrusion Detection dropped its packet, the sender was blocked both ways; 1 look finds every list that holds a name or an address, and says in which tab it is; 818 bytes of memory for each name that is blocked by DNS, measured with 241,045 of them." width="100%">
+</picture></a>
+</p>
+
+**Its page** on the second XGS 3300 with the lab's own traffic, one tab after the other, and under each what was
+measured. What each part of it does, step by step: [the user guide](https://npuforge.org/docs/manual/block-lists/).
+
 ## What it does
 
 **Firewall: Block Lists** (XGS: Block Lists when os-xgs-npu is installed), one page:
